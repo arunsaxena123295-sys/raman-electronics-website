@@ -122,12 +122,18 @@ function Read-RequestBody($Request, [int]$MaxBytes = 8388608) {
   }
 }
 
-function Send-Json($Response, [int]$StatusCode, $Payload) {
+function Send-Json($Response, [int]$StatusCode, $Payload, [hashtable]$ExtraHeaders = @{}) {
   $json = if ($Payload -is [string]) { $Payload } else { $Payload | ConvertTo-Json -Depth 20 -Compress }
   $bytes = $Utf8NoBom.GetBytes($json)
   $Response.StatusCode = $StatusCode
   $Response.ContentType = 'application/json; charset=utf-8'
-  $Response.Headers['Cache-Control'] = 'no-store'
+  $Response.Headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+  $Response.Headers['Pragma'] = 'no-cache'
+  foreach ($hk in $ExtraHeaders.Keys) {
+    if (-not [string]::IsNullOrEmpty($ExtraHeaders[$hk])) {
+      $Response.Headers[$hk] = [string]$ExtraHeaders[$hk]
+    }
+  }
   $Response.ContentLength64 = $bytes.Length
   $Response.OutputStream.Write($bytes, 0, $bytes.Length)
   $Response.Close()
@@ -170,26 +176,39 @@ try {
           continue
         }
         $rawJson = [System.IO.File]::ReadAllText($ContentFile, $Utf8NoBom)
-        Send-Json $res 200 $rawJson
+        Send-Json $res 200 $rawJson @{ 'X-Content-Source' = 'local-file' }
         continue
       }
 
       if ($path -eq '/api/content' -and $method -eq 'PUT') {
         $sess = Get-SessionFromRequest $req
         if ($null -eq $sess) {
-          Send-Json $res 401 @{ error = 'Authentication required' }
+          Send-Json $res 401 @{ error = 'Session expired or not logged in. Please sign in again.' }
           continue
         }
         $body = Read-RequestBody $req
-        $parsed = $body | ConvertFrom-Json
-        if ($null -eq $parsed.company -or $null -eq $parsed.blocks -or $null -eq $parsed.categories -or $null -eq $parsed.products) {
-          Send-Json $res 400 @{ error = 'Invalid content schema' }
+        try {
+          $parsed = $body | ConvertFrom-Json
+        } catch {
+          Send-Json $res 400 @{ error = 'Invalid JSON payload' }
+          continue
+        }
+        $propNames = if ($null -ne $parsed) { @($parsed.PSObject.Properties.Name) } else { @() }
+        if (
+          'company' -notin $propNames -or
+          'blocks' -notin $propNames -or
+          'categories' -notin $propNames -or
+          'products' -notin $propNames -or
+          $null -eq $parsed.company -or
+          $null -eq $parsed.blocks
+        ) {
+          Send-Json $res 400 @{ error = 'Invalid content schema (company, blocks, categories, products required)' }
           continue
         }
         $tmpFile = "$ContentFile.tmp"
         [System.IO.File]::WriteAllText($tmpFile, $body, $Utf8NoBom)
         Move-Item -Path $tmpFile -Destination $ContentFile -Force
-        Send-Json $res 200 @{ ok = $true; savedAt = (Get-Date).ToString('o') }
+        Send-Json $res 200 @{ ok = $true; savedAt = (Get-Date).ToString('o'); backends = @('local-file') }
         continue
       }
 
@@ -228,9 +247,52 @@ try {
       if ($path -eq '/api/session' -and $method -eq 'GET') {
         $sess = Get-SessionFromRequest $req
         if ($null -eq $sess) {
-          Send-Json $res 200 @{ authenticated = $false }
+          Send-Json $res 200 @{ authenticated = $false; authConfigured = $true; storageConfigured = $true }
         } else {
-          Send-Json $res 200 @{ authenticated = $true; username = $sess.Username }
+          Send-Json $res 200 @{ authenticated = $true; username = $sess.Username; authConfigured = $true; storageConfigured = $true }
+        }
+        continue
+      }
+
+      if ($path -eq '/api/diagnostics' -and $method -eq 'GET') {
+        $sess = Get-SessionFromRequest $req
+        if ($null -eq $sess) {
+          Send-Json $res 401 @{ error = 'Authentication required' }
+          continue
+        }
+        $fileExists = Test-Path $ContentFile
+        $isWritable = $true
+        $writeErr = $null
+        try {
+          $probePath = Join-Path $DataDir '.write-probe.tmp'
+          [System.IO.File]::WriteAllText($probePath, 'ok', $Utf8NoBom)
+          Remove-Item -Path $probePath -Force -ErrorAction SilentlyContinue
+        } catch {
+          $isWritable = $false
+          $writeErr = $_.Exception.Message
+        }
+        $blocking = New-Object 'System.Collections.Generic.List[string]'
+        if (-not $isWritable) { [void]$blocking.Add("Cannot write to data directory: $writeErr") }
+        $backendsList = New-Object 'System.Collections.Generic.List[string]'
+        if ($isWritable) { [void]$backendsList.Add('local-file') }
+        $warningsList = New-Object 'System.Collections.Generic.List[string]'
+        [void]$warningsList.Add('Local server writes directly to data/site-content.json on disk. Push changes to GitHub if deploying static copies.')
+        Send-Json $res 200 @{
+          authenticatedAs = $sess.Username
+          environment = 'local-powershell'
+          summary = @{
+            persistenceReady = $isWritable
+            activeBackends = $backendsList
+            blockingIssues = $blocking
+            warnings = $warningsList
+          }
+          localFile = @{
+            configured = $true
+            fileExists = $fileExists
+            writable = $isWritable
+            contentFile = 'data/site-content.json'
+            error = $writeErr
+          }
         }
         continue
       }
@@ -370,9 +432,11 @@ try {
           if ($_.Exception.Message -eq 'PayloadTooLarge') {
             Send-Json $ctx.Response 413 @{ error = 'Request payload too large' }
           } else {
-            $ctx.Response.Abort()
+            Send-Json $ctx.Response 500 @{ error = ($_.Exception.Message -replace '\r|\n', ' ') }
           }
-        } catch {}
+        } catch {
+          try { $ctx.Response.Abort() } catch {}
+        }
       }
     }
   }

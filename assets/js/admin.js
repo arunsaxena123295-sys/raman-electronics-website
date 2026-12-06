@@ -9,6 +9,7 @@
 
   const DEFAULT_CONTENT = window.VANGUARD_DEFAULT_CONTENT;
   const ADMIN_USER_HINT_KEY = 'vanguard_admin_user_hint';
+  const DRAFT_BACKUP_KEY = 'vg_admin_unsaved_backup_v1';
 
   const state = {
     authenticated: false,
@@ -21,7 +22,12 @@
     editingProductId: null,
     editingCategoryId: null,
     productFilter: '',
-    iframeReady: false
+    iframeReady: false,
+    contentSource: '',
+    storageWarning: '',
+    lastSaveError: '',
+    diagnostics: null,
+    pendingBackup: null
   };
 
   const cropState = {
@@ -57,6 +63,7 @@
     studioWorkspace: document.getElementById('studioWorkspace'),
     mobilePaneBar: document.getElementById('mobilePaneBar'),
     studioTopTitle: document.getElementById('studioTopTitle'),
+    storageAlertBanner: document.getElementById('storageAlertBanner'),
 
     // Cropper modal
     cropModalBackdrop: document.getElementById('cropModalBackdrop'),
@@ -101,14 +108,217 @@
   async function apiJson(url, options = {}) {
     const resp = await fetch(url, {
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-      ...options
+      cache: 'no-store',
+      ...options,
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
     });
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok) {
-      throw new Error(data.error || `Request failed (${resp.status})`);
+      const err = new Error(data.error || `Request failed (${resp.status})`);
+      err.status = resp.status;
+      err.data = data;
+      throw err;
     }
     return data;
+  }
+
+  function saveDraftBackup() {
+    if (!state.draftContent) return;
+    try {
+      localStorage.setItem(
+        DRAFT_BACKUP_KEY,
+        JSON.stringify({ savedAt: new Date().toISOString(), content: state.draftContent })
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function clearDraftBackup() {
+    state.pendingBackup = null;
+    try {
+      localStorage.removeItem(DRAFT_BACKUP_KEY);
+    } catch {
+      // ignore
+    }
+  }
+
+  function readDraftBackup() {
+    try {
+      const raw = localStorage.getItem(DRAFT_BACKUP_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.content && parsed.content.company && parsed.content.blocks) {
+        return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function updateStorageAlertBanner() {
+    const banner = els.storageAlertBanner;
+    if (!banner) return;
+
+    if (state.lastSaveError) {
+      banner.className = 'storage-alert-banner is-error';
+      banner.hidden = false;
+      banner.innerHTML = `
+        <div>
+          <strong>Save Failed (Changes backed up locally):</strong> ${escapeHtml(state.lastSaveError)}
+        </div>
+        <div class="storage-alert-actions">
+          <button type="button" class="btn-mini btn-mini-primary" id="bannerTestConnBtn">Test DB</button>
+          <button type="button" class="btn-mini" id="bannerDismissBtn">Dismiss</button>
+        </div>`;
+    } else if (state.pendingBackup) {
+      banner.className = 'storage-alert-banner is-warn';
+      banner.hidden = false;
+      banner.innerHTML = `
+        <div>
+          <strong>Unsaved local backup found</strong> (${escapeHtml(
+            new Date(state.pendingBackup.savedAt || Date.now()).toLocaleString()
+          )}). Restore edits that were not published yet?
+        </div>
+        <div class="storage-alert-actions">
+          <button type="button" class="btn-mini btn-mini-primary" id="bannerRestoreBackupBtn">Restore Draft</button>
+          <button type="button" class="btn-mini" id="bannerDiscardBackupBtn">Discard</button>
+        </div>`;
+    } else if (state.diagnostics && state.diagnostics.summary && !state.diagnostics.summary.persistenceReady) {
+      const issue =
+        (state.diagnostics.summary.blockingIssues && state.diagnostics.summary.blockingIssues[0]) ||
+        'Database write persistence is not configured or lacks write permissions.';
+      banner.className = 'storage-alert-banner is-error';
+      banner.hidden = false;
+      banner.innerHTML = `
+        <div>
+          <strong>Database Write Warning:</strong> ${escapeHtml(issue)}
+        </div>
+        <div class="storage-alert-actions">
+          <button type="button" class="btn-mini btn-mini-primary" id="bannerOpenDbSettingsBtn">Check DB Settings</button>
+        </div>`;
+    } else if (state.storageWarning) {
+      banner.className = 'storage-alert-banner is-warn';
+      banner.hidden = false;
+      banner.innerHTML = `
+        <div>
+          <strong>Database Read Warning:</strong> Loaded fallback (${escapeHtml(
+            state.contentSource || 'static'
+          )}) because backend reported: ${escapeHtml(state.storageWarning)}
+        </div>
+        <div class="storage-alert-actions">
+          <button type="button" class="btn-mini" id="bannerOpenDbSettingsBtn">Diagnostics</button>
+        </div>`;
+    } else {
+      banner.hidden = true;
+      banner.innerHTML = '';
+      return;
+    }
+
+    const dismissBtn = document.getElementById('bannerDismissBtn');
+    if (dismissBtn) {
+      dismissBtn.addEventListener('click', () => {
+        state.lastSaveError = '';
+        updateStorageAlertBanner();
+      });
+    }
+    const testBtn = document.getElementById('bannerTestConnBtn');
+    if (testBtn) {
+      testBtn.addEventListener('click', () => {
+        setActiveTab('company');
+        runStorageDiagnostics(true);
+      });
+    }
+    const openDbBtn = document.getElementById('bannerOpenDbSettingsBtn');
+    if (openDbBtn) {
+      openDbBtn.addEventListener('click', () => {
+        setActiveTab('company');
+        runStorageDiagnostics(true);
+      });
+    }
+    const restoreBtn = document.getElementById('bannerRestoreBackupBtn');
+    if (restoreBtn) {
+      restoreBtn.addEventListener('click', () => {
+        const backupContent = state.pendingBackup && state.pendingBackup.content;
+        if (!backupContent) return;
+        backupContent.blocks = { ...DEFAULT_CONTENT.blocks, ...(backupContent.blocks || {}) };
+        state.draftContent = deepClone(backupContent);
+        state.pendingBackup = null;
+        pushDraftToPreview();
+        renderPanel();
+        updateStorageAlertBanner();
+        showToast('Restored unsaved local edits — click Save Changes to publish');
+      });
+    }
+    const discardBtn = document.getElementById('bannerDiscardBackupBtn');
+    if (discardBtn) {
+      discardBtn.addEventListener('click', () => {
+        clearDraftBackup();
+        updateStorageAlertBanner();
+      });
+    }
+  }
+
+  async function runStorageDiagnostics(renderIntoSettings = false) {
+    try {
+      const diag = await apiJson('/api/diagnostics', { method: 'GET' });
+      state.diagnostics = diag;
+      updateStorageAlertBanner();
+      if (renderIntoSettings) {
+        renderDiagResultBox(diag);
+      }
+      return diag;
+    } catch (err) {
+      if (renderIntoSettings) {
+        renderDiagResultBox({ error: err.message });
+      }
+      return null;
+    }
+  }
+
+  function renderDiagResultBox(diag) {
+    const box = document.getElementById('dbDiagResult');
+    if (!box) return;
+    box.hidden = false;
+    if (!diag || diag.error) {
+      box.innerHTML = `<span class="diag-badge-err">Error</span> ${escapeHtml((diag && diag.error) || 'Diagnostics failed')}`;
+      return;
+    }
+    const ready = diag.summary && diag.summary.persistenceReady;
+    const rawBackends = diag.summary && diag.summary.activeBackends;
+    const backends = Array.isArray(rawBackends)
+      ? rawBackends.length
+        ? rawBackends.join(', ')
+        : 'None'
+      : rawBackends || 'None';
+    const rawIssues = diag.summary && diag.summary.blockingIssues;
+    const issues = Array.isArray(rawIssues) ? rawIssues : rawIssues ? [rawIssues] : [];
+    const rawWarns = diag.summary && diag.summary.warnings;
+    const warns = Array.isArray(rawWarns) ? rawWarns : rawWarns ? [rawWarns] : [];
+
+    let html = `
+      <div style="margin-bottom:6px;">
+        <span class="${ready ? 'diag-badge-ok' : 'diag-badge-err'}">${ready ? 'Persistence Ready' : 'Write Blocked'}</span>
+        <strong style="margin-left:6px;">Env:</strong> ${escapeHtml(diag.environment || 'unknown')} &bull;
+        <strong>Active DB:</strong> ${escapeHtml(backends)}
+      </div>`;
+
+    if (diag.github && diag.github.configured) {
+      html += `<div><strong>GitHub:</strong> ${escapeHtml(diag.github.repo || '')} (${escapeHtml(
+        diag.github.branch || 'main'
+      )}) &bull; Push: ${diag.github.canPush ? 'Yes' : 'No'}</div>`;
+    }
+    if (diag.redis && diag.redis.configured) {
+      html += `<div><strong>Redis / KV:</strong> ${diag.redis.connected ? 'Connected' : 'Error'}</div>`;
+    }
+    if (issues.length) {
+      html += `<div style="color:#991b1b; margin-top:6px;">${issues.map((i) => escapeHtml(i)).join('<br/>')}</div>`;
+    }
+    if (warns.length) {
+      html += `<div style="color:#92400e; margin-top:6px;">${warns.map((w) => escapeHtml(w)).join('<br/>')}</div>`;
+    }
+    box.innerHTML = html;
   }
 
   function setDirty(dirty) {
@@ -121,6 +331,7 @@
 
   function pushDraftToPreview() {
     setDirty(true);
+    saveDraftBackup();
     if (state.iframeReady && els.previewFrame.contentWindow) {
       els.previewFrame.contentWindow.postMessage(
         { type: 'VG_EDITOR_APPLY_CONTENT', content: state.draftContent },
@@ -176,17 +387,24 @@
     els.editorShell.style.display = 'flex';
     await loadContentFromServer();
     renderPanel();
+    runStorageDiagnostics(false);
   }
 
   async function loadContentFromServer() {
     let loaded = null;
+    state.contentSource = '';
+    state.storageWarning = '';
     for (const url of ['/api/content', 'data/site-content.json']) {
       try {
         const resp = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
         if (!resp.ok) continue;
+        const srcHeader = resp.headers.get('X-Content-Source');
+        const warnHeader = resp.headers.get('X-Storage-Warning');
         const data = await resp.json();
         if (data && data.company && data.blocks && data.categories && data.products) {
           loaded = data;
+          state.contentSource = srcHeader || url;
+          state.storageWarning = warnHeader || '';
           break;
         }
       } catch {
@@ -201,6 +419,14 @@
       state.savedContent = deepClone(DEFAULT_CONTENT);
       state.draftContent = deepClone(DEFAULT_CONTENT);
     }
+
+    const backup = readDraftBackup();
+    if (backup && JSON.stringify(backup.content) !== JSON.stringify(state.savedContent)) {
+      state.pendingBackup = backup;
+    } else {
+      state.pendingBackup = null;
+    }
+
     if (els.studioTopTitle && state.draftContent && state.draftContent.company) {
       const brand = `${state.draftContent.company.name || ''}${
         state.draftContent.company.nameAccent ? ' ' + state.draftContent.company.nameAccent : ''
@@ -210,6 +436,7 @@
       if (brand) els.studioTopTitle.textContent = `${brand} Studio`;
     }
     setDirty(false);
+    updateStorageAlertBanner();
     if (state.iframeReady && els.previewFrame.contentWindow) {
       els.previewFrame.contentWindow.postMessage(
         { type: 'VG_EDITOR_APPLY_CONTENT', content: state.draftContent },
@@ -385,17 +612,29 @@
       if (!state.isDirty) return;
       els.saveChangesBtn.disabled = true;
       els.saveChangesBtn.textContent = 'Saving...';
+      saveDraftBackup();
       try {
-        await apiJson('/api/content', {
+        const res = await apiJson('/api/content', {
           method: 'PUT',
           body: JSON.stringify(state.draftContent)
         });
         state.savedContent = deepClone(state.draftContent);
+        state.lastSaveError = '';
+        clearDraftBackup();
         setDirty(false);
-        showToast('Changes saved and published to website');
+        updateStorageAlertBanner();
+        const backendLabel =
+          res && Array.isArray(res.backends) && res.backends.length ? ` (${res.backends.join(' + ')})` : '';
+        showToast(`Changes saved & published${backendLabel}`);
       } catch (err) {
-        showToast(`Save failed: ${err.message}`);
+        state.lastSaveError = err.message || 'Save failed';
+        updateStorageAlertBanner();
+        showToast(`Save failed: ${state.lastSaveError}`);
         els.saveChangesBtn.disabled = false;
+        if (err && err.status === 401) {
+          state.authenticated = false;
+          showLoginGate('Your admin session expired. Sign in again — your edits are backed up locally to restore.');
+        }
       } finally {
         els.saveChangesBtn.textContent = 'Save Changes';
       }
@@ -404,6 +643,8 @@
     els.cancelChangesBtn.addEventListener('click', () => {
       if (!state.isDirty) return;
       state.draftContent = deepClone(state.savedContent);
+      state.lastSaveError = '';
+      clearDraftBackup();
       if (state.iframeReady && els.previewFrame.contentWindow) {
         els.previewFrame.contentWindow.postMessage(
           { type: 'VG_EDITOR_APPLY_CONTENT', content: state.draftContent },
@@ -411,6 +652,7 @@
         );
       }
       setDirty(false);
+      updateStorageAlertBanner();
       renderPanel();
       showToast('Unsaved changes discarded');
     });
@@ -1478,11 +1720,14 @@
       </div>
 
       <div class="panel-card">
-        <div class="field-group"><label>Database Backup &amp; GitHub Sync (site-content.json)</label></div>
+        <div class="field-group"><label>Database Connection &amp; Backup (site-content.json)</label></div>
         <p style="font-size: 0.76rem; color: var(--studio-muted); margin-bottom: 10px; line-height: 1.45;">
-          Export the full catalog &amp; company JSON database to commit to GitHub (<code style="font-family:var(--font-mono);">data/site-content.json</code>), or restore from a JSON backup.
+          Test live GitHub/Redis write permissions, export the catalog database (<code style="font-family:var(--font-mono);">data/site-content.json</code>), or restore from JSON.
         </p>
         <div style="display:grid; gap:8px;">
+          <button type="button" id="runDbDiagBtn" class="btn-mini" style="width:100%; padding:9px;">
+            Test Database &amp; Permissions
+          </button>
           <button type="button" id="exportDbJsonBtn" class="btn-mini btn-mini-primary" style="width:100%; padding:9px;">
             Download site-content.json Backup
           </button>
@@ -1491,6 +1736,7 @@
             <input type="file" id="importDbJsonFile" accept="application/json,.json" style="display:none;" />
           </label>
         </div>
+        <div id="dbDiagResult" class="diag-box" hidden></div>
       </div>
 
       <div class="panel-card">
@@ -1563,6 +1809,20 @@
         pushDraftToPreview();
       });
     });
+
+    const diagBtn = document.getElementById('runDbDiagBtn');
+    if (diagBtn) {
+      diagBtn.addEventListener('click', async () => {
+        diagBtn.disabled = true;
+        diagBtn.textContent = 'Checking connection...';
+        await runStorageDiagnostics(true);
+        diagBtn.disabled = false;
+        diagBtn.textContent = 'Test Database & Permissions';
+      });
+    }
+    if (state.diagnostics) {
+      renderDiagResultBox(state.diagnostics);
+    }
 
     document.getElementById('exportDbJsonBtn').addEventListener('click', () => {
       const jsonStr = JSON.stringify(state.draftContent, null, 2);
@@ -1770,6 +2030,9 @@
       els.cropUploadStatus.textContent = 'Uploading cropped image...';
       try {
         const dataUrl = els.cropCanvas.toDataURL('image/jpeg', 0.92);
+        if (dataUrl.length > 3.5 * 1024 * 1024) {
+          throw new Error('Cropped image is too large (> 2.5 MB limit). Reduce zoom or image resolution.');
+        }
         const res = await apiJson('/api/upload', {
           method: 'POST',
           body: JSON.stringify({
@@ -1781,9 +2044,14 @@
           cropState.onApply(res.url);
         }
         closeCropModal();
-        showToast('Image uploaded & applied to preview');
+        showToast('Image uploaded & applied — click Save Changes to publish');
       } catch (err) {
         els.cropUploadStatus.textContent = `Upload error: ${err.message}`;
+        if (err && err.status === 401) {
+          closeCropModal();
+          state.authenticated = false;
+          showLoginGate('Your admin session expired. Sign in again to upload images.');
+        }
       } finally {
         els.cropApplyBtn.disabled = false;
       }

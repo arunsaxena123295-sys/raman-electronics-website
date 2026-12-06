@@ -105,46 +105,62 @@ async function fetchStaticContent(context) {
 }
 
 export async function onRequest(context) {
-  const { request, env, params } = context;
-  const routeParts = Array.isArray(params.route) ? params.route : [params.route].filter(Boolean);
-  const route = routeParts.join('/');
-  const method = request.method.toUpperCase();
+  try {
+    const { request, env, params } = context;
+    const routeParts = Array.isArray(params.route) ? params.route : [params.route].filter(Boolean);
+    const route = routeParts.join('/');
+    const method = request.method.toUpperCase();
 
-  // 1. GET /api/content
-  if (route === 'content' && method === 'GET') {
-    if (env.VANGUARD_KV) {
-      const stored = await env.VANGUARD_KV.get(KV_CONTENT_KEY, { type: 'text' });
-      if (stored) return jsonResponse(stored, 200);
+    // 1. GET /api/content
+    if (route === 'content' && method === 'GET') {
+      let warning = '';
+      if (env.VANGUARD_KV) {
+        try {
+          const stored = await env.VANGUARD_KV.get(KV_CONTENT_KEY, { type: 'text' });
+          if (stored) return jsonResponse(stored, 200, { 'X-Content-Source': 'cloudflare-kv' });
+        } catch (err) {
+          warning = err && err.message ? err.message : 'KV read error';
+        }
+      }
+      const staticResp = await fetchStaticContent(context);
+      if (!staticResp.ok) return jsonResponse({ error: 'Content not found' }, 404);
+      const raw = await staticResp.text();
+      return jsonResponse(raw, 200, {
+        'X-Content-Source': 'static',
+        ...(warning ? { 'X-Storage-Warning': warning } : {})
+      });
     }
-    const staticResp = await fetchStaticContent(context);
-    if (!staticResp.ok) return jsonResponse({ error: 'Content not found' }, 404);
-    const raw = await staticResp.text();
-    return jsonResponse(raw, 200);
-  }
 
-  // 2. PUT /api/content
-  if (route === 'content' && method === 'PUT') {
-    const sess = await verifySessionToken(request, env);
-    if (!sess) return jsonResponse({ error: 'Authentication required' }, 401);
-    if (!env.VANGUARD_KV) {
-      return jsonResponse(
-        { error: 'Cloudflare KV binding (VANGUARD_KV) is required to save edits online.' },
-        503
-      );
+    // 2. PUT /api/content
+    if (route === 'content' && method === 'PUT') {
+      const sess = await verifySessionToken(request, env);
+      if (!sess) return jsonResponse({ error: 'Session expired or not logged in. Please sign in again.' }, 401);
+      if (!env.VANGUARD_KV) {
+        return jsonResponse(
+          { error: 'Cloudflare KV binding (VANGUARD_KV) is required to save edits online.' },
+          503
+        );
+      }
+      const bodyText = await request.text();
+      let parsed;
+      try {
+        parsed = JSON.parse(bodyText);
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON payload' }, 400);
+      }
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !parsed.company ||
+        !parsed.blocks ||
+        !Array.isArray(parsed.categories) ||
+        !Array.isArray(parsed.products)
+      ) {
+        return jsonResponse({ error: 'Invalid content schema' }, 400);
+      }
+      await env.VANGUARD_KV.put(KV_CONTENT_KEY, JSON.stringify(parsed));
+      return jsonResponse({ ok: true, savedAt: new Date().toISOString(), backends: ['cloudflare-kv'] }, 200);
     }
-    const bodyText = await request.text();
-    let parsed;
-    try {
-      parsed = JSON.parse(bodyText);
-    } catch {
-      return jsonResponse({ error: 'Invalid JSON payload' }, 400);
-    }
-    if (!parsed || !parsed.company || !parsed.blocks || !parsed.categories || !parsed.products) {
-      return jsonResponse({ error: 'Invalid content schema' }, 400);
-    }
-    await env.VANGUARD_KV.put(KV_CONTENT_KEY, JSON.stringify(parsed));
-    return jsonResponse({ ok: true, savedAt: new Date().toISOString() }, 200);
-  }
 
   // 3. POST /api/login
   if (route === 'login' && method === 'POST') {
@@ -173,12 +189,47 @@ export async function onRequest(context) {
     );
   }
 
-  // 4. GET /api/session
-  if (route === 'session' && method === 'GET') {
-    const sess = await verifySessionToken(request, env);
-    if (!sess) return jsonResponse({ authenticated: false }, 200);
-    return jsonResponse({ authenticated: true, username: sess.username }, 200);
-  }
+    // 4. GET /api/session
+    if (route === 'session' && method === 'GET') {
+      const authConfigured = Boolean(env.ADMIN_USERNAME && env.ADMIN_PASSWORD && env.SESSION_SECRET);
+      const storageConfigured = Boolean(env.VANGUARD_KV);
+      const sess = await verifySessionToken(request, env);
+      if (!sess) return jsonResponse({ authenticated: false, authConfigured, storageConfigured }, 200);
+      return jsonResponse({ authenticated: true, username: sess.username, authConfigured, storageConfigured }, 200);
+    }
+
+    // 4b. GET /api/diagnostics
+    if (route === 'diagnostics' && method === 'GET') {
+      const sess = await verifySessionToken(request, env);
+      if (!sess) return jsonResponse({ error: 'Authentication required' }, 401);
+      let kvOk = false;
+      let kvErr = '';
+      if (env.VANGUARD_KV) {
+        try {
+          await env.VANGUARD_KV.get(KV_CONTENT_KEY, { type: 'text' });
+          kvOk = true;
+        } catch (err) {
+          kvErr = err && err.message ? err.message : 'KV check failed';
+        }
+      }
+      const blockingIssues = [];
+      if (!env.VANGUARD_KV) blockingIssues.push('Cloudflare KV binding (VANGUARD_KV) is missing.');
+      else if (!kvOk) blockingIssues.push(kvErr || 'VANGUARD_KV read check failed.');
+      return jsonResponse(
+        {
+          authenticatedAs: sess.username,
+          environment: 'cloudflare-pages',
+          summary: {
+            persistenceReady: Boolean(env.VANGUARD_KV && kvOk),
+            activeBackends: kvOk ? ['cloudflare-kv'] : [],
+            blockingIssues,
+            warnings: []
+          },
+          kv: { configured: Boolean(env.VANGUARD_KV), ok: kvOk, error: kvErr || undefined }
+        },
+        200
+      );
+    }
 
   // 5. POST /api/logout
   if (route === 'logout' && method === 'POST') {
@@ -247,5 +298,8 @@ export async function onRequest(context) {
     );
   }
 
-  return jsonResponse({ error: 'Not Found' }, 404);
+    return jsonResponse({ error: 'Not Found' }, 404);
+  } catch (err) {
+    return jsonResponse({ error: err && err.message ? err.message : 'Internal Server Error' }, 500);
+  }
 }
