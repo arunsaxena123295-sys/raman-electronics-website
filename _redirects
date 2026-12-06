@@ -1,0 +1,7 @@
+# Hide local-only server scripts and auth files if deployed from repo root
+/server.ps1 /404.html 404
+/start-server.bat /404.html 404
+/data/admin-auth.json /404.html 404
+
+# Friendly admin route
+/admin /admin.html 200

@@ -1,0 +1,10 @@
+# Local auth credentials (never commit)
+data/admin-auth.json
+
+# Build copy and separate nested repo
+dist/
+websites/
+
+# OS metadata
+.DS_Store
+Thumbs.db

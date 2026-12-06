@@ -1,0 +1,8 @@
+server.ps1
+start-server.bat
+data/admin-auth.json
+functions/
+_headers
+_redirects
+dist/
+websites/

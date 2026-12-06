@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 320" fill="none">
+  <defs>
+    <linearGradient id="navyMetal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0A192F"/>
+    </linearGradient>
+    <linearGradient id="orangeFork" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <radialGradient id="shadowJack" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0A192F" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0A192F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="210" cy="280" rx="160" ry="18" fill="url(#shadowJack)"/>
+  <!-- Mast / Hydraulic Column -->
+  <rect x="116" y="42" width="26" height="218" rx="4" fill="#0F2744" stroke="#334155" stroke-width="2"/>
+  <rect x="148" y="54" width="16" height="202" rx="3" fill="#94A3B8"/>
+  <!-- Tiller Handle -->
+  <path d="M116 146 L74 88 L56 92" stroke="#1E293B" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="44" y="80" width="28" height="14" rx="5" fill="url(#orangeFork)"/>
+  <!-- Power Pack / Hydraulic Pump Housing -->
+  <rect x="88" y="176" width="84" height="74" rx="10" fill="url(#navyMetal)" stroke="#334155" stroke-width="2"/>
+  <rect x="96" y="186" width="68" height="10" rx="4" fill="url(#orangeFork)"/>
+  <!-- Heavy Pallet Forks -->
+  <path d="M142 222 H346 C354 222 360 227 360 234 V242 H142 Z" fill="url(#orangeFork)"/>
+  <path d="M142 246 H328 C336 246 342 251 342 258 V264 H142 Z" fill="#C2410C"/>
+  <!-- Load Backrest -->
+  <rect x="164" y="128" width="12" height="96" rx="3" fill="#0F2744"/>
+  <rect x="164" y="144" width="44" height="8" rx="2" fill="#16365D"/>
+  <rect x="164" y="168" width="44" height="8" rx="2" fill="#16365D"/>
+  <!-- Drive & Tandem Load Wheels -->
+  <circle cx="116" cy="260" r="22" fill="#0F172A" stroke="#475569" stroke-width="4"/>
+  <circle cx="116" cy="260" r="9" fill="#EA580C"/>
+  <circle cx="322" cy="264" r="14" fill="#0F172A" stroke="#475569" stroke-width="3"/>
+  <circle cx="322" cy="264" r="5" fill="#CBD5E1"/>
+  <circle cx="290" cy="264" r="14" fill="#0F172A" stroke="#475569" stroke-width="3"/>
+  <circle cx="290" cy="264" r="5" fill="#CBD5E1"/>
+</svg>

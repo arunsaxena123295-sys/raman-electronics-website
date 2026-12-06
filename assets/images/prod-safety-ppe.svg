@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 320" fill="none">
+  <defs>
+    <linearGradient id="helmetNavy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0A192F"/>
+    </linearGradient>
+    <linearGradient id="orangeVest" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <radialGradient id="shadowPPE" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0A192F" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#0A192F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="210" cy="280" rx="150" ry="18" fill="url(#shadowPPE)"/>
+  <!-- ANSI Industrial Hard Hat -->
+  <path d="M110 156 C110 96 154 64 210 64 C266 64 310 96 310 156 Z" fill="url(#helmetNavy)"/>
+  <path d="M196 64 H224 L230 156 H190 Z" fill="#16365D"/>
+  <path d="M96 156 H328 C336 156 340 164 334 168 L308 172 H112 L92 164 C88 160 91 156 96 156 Z" fill="#0F2744"/>
+  <rect x="132" y="138" width="156" height="8" rx="4" fill="url(#orangeVest)"/>
+  <!-- Safety Goggles -->
+  <rect x="92" y="196" width="112" height="50" rx="16" fill="#E0F2FE" stroke="#0F2744" stroke-width="6"/>
+  <path d="M138 220 C144 212 152 212 158 220" stroke="#0F2744" stroke-width="5" stroke-linecap="round"/>
+  <line x1="108" y1="210" x2="128" y2="234" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.75"/>
+  <!-- Cut-Resistant Industrial Gloves -->
+  <path d="M236 248 L244 202 C246 194 256 194 258 202 L262 222 L268 190 C270 182 280 182 282 190 L284 220 L292 194 C294 186 304 188 304 196 L300 226 L312 206 C316 200 324 204 320 212 L302 254 C296 266 284 270 268 270 H248 C238 270 234 260 236 248 Z" fill="url(#orangeVest)" stroke="#0A192F" stroke-width="3"/>
+  <rect x="236" y="254" width="60" height="14" rx="4" fill="#0F2744"/>
+</svg>

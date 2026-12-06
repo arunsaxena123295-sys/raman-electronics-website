@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 320" fill="none">
+  <defs>
+    <linearGradient id="meterHolster" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="meterFace" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0A192F"/>
+    </linearGradient>
+    <radialGradient id="shadowMeter" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0A192F" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0A192F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="210" cy="286" rx="125" ry="16" fill="url(#shadowMeter)"/>
+  <!-- Clamp Jaw -->
+  <path d="M174 84 C168 46 184 26 210 26 C236 26 252 46 246 84" stroke="#0F2744" stroke-width="16" stroke-linecap="round" fill="none"/>
+  <path d="M180 84 C175 54 188 38 210 38 C232 38 245 54 240 84" stroke="#475569" stroke-width="6" stroke-linecap="round" fill="none"/>
+  <!-- Meter Body & Protective Holster -->
+  <rect x="148" y="82" width="124" height="192" rx="20" fill="url(#meterHolster)"/>
+  <rect x="158" y="92" width="104" height="172" rx="14" fill="url(#meterFace)"/>
+  <!-- Backlit LCD Display -->
+  <rect x="170" y="106" width="80" height="50" rx="6" fill="#DBEAFE" stroke="#60A5FA" stroke-width="2"/>
+  <text x="210" y="138" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="20" fill="#0A192F">415.4V</text>
+  <text x="210" y="150" text-anchor="middle" font-family="sans-serif" font-weight="bold" font-size="8" fill="#1E4976">TRUE RMS CAT IV</text>
+  <!-- Rotary Dial -->
+  <circle cx="210" cy="196" r="24" fill="#334155" stroke="#94A3B8" stroke-width="2"/>
+  <rect x="206" y="176" width="8" height="40" rx="3" fill="#F97316" transform="rotate(28 210 196)"/>
+  <!-- Probe Jacks & Leads -->
+  <circle cx="184" cy="242" r="8" fill="#06101F" stroke="#EF4444" stroke-width="3"/>
+  <circle cx="210" cy="242" r="8" fill="#06101F" stroke="#94A3B8" stroke-width="3"/>
+  <circle cx="236" cy="242" r="8" fill="#06101F" stroke="#F97316" stroke-width="3"/>
+  <path d="M184 250 C184 276 130 282 114 254 L106 206" stroke="#DC2626" stroke-width="5" stroke-linecap="round" fill="none"/>
+  <path d="M210 250 C210 280 286 284 304 252 L312 206" stroke="#1E293B" stroke-width="5" stroke-linecap="round" fill="none"/>
+</svg>

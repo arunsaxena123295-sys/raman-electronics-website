@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 320" fill="none">
+  <defs>
+    <linearGradient id="navyBody" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E3A5F"/>
+      <stop offset="100%" stop-color="#0A192F"/>
+    </linearGradient>
+    <linearGradient id="orangeTrim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <radialGradient id="floorShadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0A192F" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0A192F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="210" cy="286" rx="145" ry="18" fill="url(#floorShadow)"/>
+  <!-- Handle -->
+  <path d="M135 72 V48 C135 42 140 38 146 38 H264 C270 38 275 42 275 48 V72" stroke="#1E293B" stroke-width="12" stroke-linecap="round"/>
+  <!-- Side Frame / Perspective -->
+  <path d="M288 76 L338 98 V254 L288 274 Z" fill="#0F2744"/>
+  <rect x="296" y="114" width="32" height="8" rx="3" fill="#1E4976"/>
+  <rect x="296" y="130" width="32" height="8" rx="3" fill="#1E4976"/>
+  <rect x="296" y="146" width="32" height="8" rx="3" fill="#1E4976"/>
+  <rect x="296" y="162" width="32" height="8" rx="3" fill="#1E4976"/>
+  <!-- Main Front Casing -->
+  <rect x="86" y="70" width="206" height="204" rx="12" fill="url(#navyBody)" stroke="#334155" stroke-width="2"/>
+  <rect x="96" y="80" width="186" height="10" rx="4" fill="url(#orangeTrim)"/>
+  <!-- Control Panel -->
+  <rect x="104" y="102" width="170" height="86" rx="8" fill="#06101F" stroke="#334155" stroke-width="1.5"/>
+  <!-- Digital Amperage LED -->
+  <rect x="118" y="114" width="76" height="36" rx="4" fill="#0F172A" stroke="#1E293B"/>
+  <text x="156" y="140" text-anchor="middle" font-family="monospace" font-weight="bold" font-size="22" fill="#F97316">400A</text>
+  <!-- Knobs & Indicators -->
+  <circle cx="222" cy="132" r="14" fill="#334155" stroke="#64748B" stroke-width="2"/>
+  <line x1="222" y1="132" x2="230" y2="122" stroke="#F97316" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="256" cy="124" r="5" fill="#22C55E"/>
+  <circle cx="256" cy="142" r="5" fill="#F97316"/>
+  <rect x="118" y="162" width="140" height="14" rx="4" fill="#1E293B"/>
+  <!-- Cooling Louvers -->
+  <g fill="#16365D">
+    <rect x="106" y="200" width="84" height="6" rx="3"/>
+    <rect x="106" y="212" width="84" height="6" rx="3"/>
+    <rect x="106" y="224" width="84" height="6" rx="3"/>
+  </g>
+  <!-- Heavy Dinse Terminals -->
+  <circle cx="222" cy="228" r="13" fill="#0F172A" stroke="#EA580C" stroke-width="3"/>
+  <circle cx="222" cy="228" r="5" fill="#D97706"/>
+  <circle cx="258" cy="228" r="13" fill="#0F172A" stroke="#94A3B8" stroke-width="3"/>
+  <circle cx="258" cy="228" r="5" fill="#CBD5E1"/>
+  <!-- Rubber Feet -->
+  <rect x="98" y="274" width="28" height="10" rx="3" fill="#0F172A"/>
+  <rect x="252" y="274" width="28" height="10" rx="3" fill="#0F172A"/>
+  <!-- Welding Torch Cable Hint -->
+  <path d="M222 241 C222 270 180 284 140 278" stroke="#EA580C" stroke-width="6" stroke-linecap="round" fill="none"/>
+</svg>
