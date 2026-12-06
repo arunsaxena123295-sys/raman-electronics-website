@@ -53,6 +53,15 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
+function getSessionSecret() {
+  const explicit = String(process.env.SESSION_SECRET || '').trim();
+  if (explicit) return explicit;
+  const u = String(process.env.ADMIN_USERNAME || '').trim();
+  const p = String(process.env.ADMIN_PASSWORD || '');
+  if (!u || !p) return '';
+  return crypto.createHash('sha256').update(`vg-admin-session-v1:${u}:${p}`).digest('hex');
+}
+
 function signSessionToken(username, secret) {
   const exp = Date.now() + 12 * 3600 * 1000;
   const payloadStr = Buffer.from(JSON.stringify({ username, exp }), 'utf8').toString('base64url');
@@ -61,7 +70,7 @@ function signSessionToken(username, secret) {
 }
 
 function verifySessionToken(req) {
-  const secret = process.env.SESSION_SECRET;
+  const secret = getSessionSecret();
   if (!secret) return null;
   const token = getCookie(req, COOKIE_NAME);
   if (!token || !token.includes('.')) return null;
@@ -330,15 +339,17 @@ module.exports = async (req, res) => {
 
     // 3. POST /api/login
     if (route === 'login' && method === 'POST') {
-      const adminUser = process.env.ADMIN_USERNAME;
-      const adminPass = process.env.ADMIN_PASSWORD;
-      const sessionSecret = process.env.SESSION_SECRET;
-      if (!adminUser || !adminPass || !sessionSecret) {
+      const adminUser = String(process.env.ADMIN_USERNAME || '').trim();
+      const adminPass = String(process.env.ADMIN_PASSWORD || '');
+      const missing = [];
+      if (!adminUser) missing.push('ADMIN_USERNAME');
+      if (!adminPass) missing.push('ADMIN_PASSWORD');
+      if (missing.length > 0) {
         return sendJson(res, 503, {
-          error:
-            'Vercel admin authentication is not configured. Set ADMIN_USERNAME, ADMIN_PASSWORD, and SESSION_SECRET in Vercel Project Settings -> Environment Variables.'
+          error: `Missing Vercel Environment Variable(s): ${missing.join(', ')}. Add them in Vercel Project Settings -> Environment Variables (Production), then Redeploy.`
         });
       }
+      const sessionSecret = getSessionSecret();
       const bodyText = await readRequestText(req, 65536);
       let creds = {};
       try {
@@ -364,9 +375,13 @@ module.exports = async (req, res) => {
 
     // 4. GET /api/session
     if (route === 'session' && method === 'GET') {
+      const authConfigured = Boolean(
+        String(process.env.ADMIN_USERNAME || '').trim() && String(process.env.ADMIN_PASSWORD || '')
+      );
+      const storageConfigured = Boolean(getRedisConfig() || getGithubConfig());
       const sess = verifySessionToken(req);
-      if (!sess) return sendJson(res, 200, { authenticated: false });
-      return sendJson(res, 200, { authenticated: true, username: sess.username });
+      if (!sess) return sendJson(res, 200, { authenticated: false, authConfigured, storageConfigured });
+      return sendJson(res, 200, { authenticated: true, username: sess.username, authConfigured, storageConfigured });
     }
 
     // 5. POST /api/logout
