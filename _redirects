@@ -3,5 +3,6 @@
 /start-server.bat /404.html 404
 /data/admin-auth.json /404.html 404
 
-# Friendly admin route
+# Friendly routes
 /admin /admin.html 200
+/login /login.html 200

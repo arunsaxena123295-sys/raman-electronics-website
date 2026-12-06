@@ -97,6 +97,15 @@
           <span class="wa-btn-label">WhatsApp Enquiry</span>
         </a>
 
+        <button type="button" class="btn-login-header" id="openLoginDrawerBtn" aria-label="Open Account and Admin Login">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+            <circle cx="12" cy="7" r="4"></circle>
+          </svg>
+          <span class="login-btn-label" id="headerLoginLabel">Login</span>
+          <span class="login-status-dot" id="headerLoginDot" aria-hidden="true"></span>
+        </button>
+
         <button type="button" class="mobile-menu-toggle" id="mobileMenuToggle" aria-label="Toggle navigation menu" aria-expanded="false">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <line x1="3" y1="6" x2="21" y2="6"></line>
@@ -143,6 +152,10 @@
         <a href="#about">About Us</a>
         <a href="#vision">Our Vision</a>
         <a href="#contact">Contact Us</a>
+      </div>
+      <div class="mobile-nav-actions">
+        <button type="button" id="mobileLoginTriggerBtn" class="mobile-login-cta">Login / Admin Portal</button>
+        <a href="login.html" class="mobile-login-link">Open Full Login Page &rarr;</a>
       </div>
     </div>
   </header>
@@ -560,6 +573,8 @@
           <li><a href="#about">About Us</a></li>
           <li><a href="#vision">Our Vision</a></li>
           <li><a href="#contact">Contact Us</a></li>
+          <li><a href="login.html">Buyer Login</a></li>
+          <li><a href="login.html?tab=admin">Admin Login</a></li>
         </ul>
       </div>
 
@@ -614,6 +629,116 @@
         <button type="button" id="sendBatchWhatsappBtn" class="btn-whatsapp-hero" style="width: 100%; justify-content: center;">
           Send Complete Quote List on WhatsApp
         </button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Slide-over Right-Side Fashionable Login & Admin Portal Drawer -->
+  <div class="drawer-backdrop" id="loginDrawerBackdrop" role="dialog" aria-modal="true" aria-labelledby="loginDrawerTitle">
+    <aside class="rfq-drawer login-drawer">
+      <div class="login-drawer-header">
+        <div>
+          <div class="login-drawer-eyebrow">Portal Access</div>
+          <h3 id="loginDrawerTitle">Account &amp; Admin Login</h3>
+        </div>
+        <div class="login-drawer-head-actions">
+          <a href="login.html" class="login-fullpage-link">Full Page &rarr;</a>
+          <button type="button" class="rfq-drawer-close" id="loginDrawerCloseBtn" aria-label="Close login drawer">&times;</button>
+        </div>
+      </div>
+
+      <div class="login-drawer-body">
+        <div class="drawer-role-tabs" role="tablist" aria-label="Select sign-in role">
+          <button type="button" class="drawer-role-tab is-active" data-drawer-tab="buyer" role="tab" aria-selected="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+              <circle cx="12" cy="7" r="4"></circle>
+            </svg>
+            B2B Buyer
+          </button>
+          <button type="button" class="drawer-role-tab" data-drawer-tab="admin" role="tab" aria-selected="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            </svg>
+            Admin Login
+          </button>
+        </div>
+
+        <!-- Drawer Pane 1: B2B Buyer -->
+        <div id="drawerBuyerPane" class="drawer-auth-pane is-active">
+          <div id="drawerBuyerActiveCard" class="drawer-session-card" style="display:none;">
+            <span class="drawer-session-pill"><span class="dot"></span>Signed In</span>
+            <h4 id="drawerBuyerActiveName"></h4>
+            <p id="drawerBuyerActiveMeta"></p>
+            <button type="button" id="drawerBuyerSignOutBtn" class="btn-drawer-outline">Sign Out Buyer Profile</button>
+          </div>
+
+          <form id="drawerBuyerForm">
+            <p class="drawer-auth-intro">Sign in with your company details to auto-fill WhatsApp quotations and bulk RFQ forms.</p>
+            <div class="form-group">
+              <label class="form-label" for="drawerBuyerName">Full Name *</label>
+              <input type="text" id="drawerBuyerName" class="form-control" placeholder="e.g., Rajesh Kulkarni" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="drawerBuyerCompany">Company / Plant Name *</label>
+              <input type="text" id="drawerBuyerCompany" class="form-control" placeholder="e.g., Precision Auto Forgings Pvt Ltd" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="drawerBuyerPhone">WhatsApp / Phone *</label>
+              <input type="tel" id="drawerBuyerPhone" class="form-control" placeholder="+91 98XXX XXXXX" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="drawerBuyerEmail">Work Email (Optional)</label>
+              <input type="email" id="drawerBuyerEmail" class="form-control" placeholder="buyer@company.com" />
+            </div>
+            <div id="drawerBuyerFeedback" class="form-feedback" role="status"></div>
+            <button type="submit" class="btn-primary-orange" style="width:100%; justify-content:center; margin-top:6px;">
+              Sign In to Buyer Portal
+            </button>
+          </form>
+        </div>
+
+        <!-- Drawer Pane 2: Admin Login -->
+        <div id="drawerAdminPane" class="drawer-auth-pane">
+          <div id="drawerAdminActiveCard" class="drawer-session-card" style="display:none;">
+            <span class="drawer-session-pill"><span class="dot"></span>Admin Session Active</span>
+            <h4 id="drawerAdminActiveUser">Administrator</h4>
+            <p>Your visual editor session is authenticated.</p>
+            <div style="display:grid; gap:8px; margin-top:12px;">
+              <a href="admin.html" class="btn-drawer-navy">Open Visual Studio Editor &rarr;</a>
+              <button type="button" id="drawerAdminLogoutBtn" class="btn-drawer-outline">Sign Out Admin Session</button>
+            </div>
+          </div>
+
+          <form id="drawerAdminForm">
+            <p class="drawer-auth-intro">Sign in with your administrator credentials to manage catalog products, branding, and visual layout.</p>
+            <div class="form-group">
+              <label class="form-label" for="drawerAdminUsername">Admin Username *</label>
+              <input type="text" id="drawerAdminUsername" class="form-control" autocomplete="username" placeholder="Enter admin username" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="drawerAdminPassword">Admin Password *</label>
+              <div class="drawer-pwd-wrap">
+                <input type="password" id="drawerAdminPassword" class="form-control" autocomplete="current-password" placeholder="Enter admin password" required />
+                <button type="button" id="drawerPwdToggleBtn" class="drawer-pwd-toggle" aria-label="Show password" aria-pressed="false">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div id="drawerAdminFeedback" class="form-feedback" role="alert"></div>
+            <button type="submit" id="drawerAdminSubmitBtn" class="btn-drawer-navy" style="margin-top:6px;">
+              Sign In to Admin Studio
+            </button>
+          </form>
+        </div>
+      </div>
+
+      <div class="login-drawer-footer">
+        <a href="login.html">Full-Screen Login Page</a>
+        <a href="login.html?tab=admin">Dedicated Admin Gate &rarr;</a>
       </div>
     </aside>
   </div>

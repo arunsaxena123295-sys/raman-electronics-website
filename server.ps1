@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Vanguard Industrial Supply Co. — Persistent Backend & Static Web Server
   Provides JSON database storage (data/site-content.json), PBKDF2-protected
@@ -336,6 +336,7 @@ try {
       # ---- Static File Serving ----
       if ($path -eq '/') { $path = '/index.html' }
       if ($path -eq '/admin') { $path = '/admin.html' }
+      if ($path -eq '/login') { $path = '/login.html' }
       if ($path -eq '/favicon.ico') {
         $res.StatusCode = 204
         $res.Close()
@@ -347,7 +348,9 @@ try {
       if (-not $fullPath.StartsWith($RootDir, [System.StringComparison]::OrdinalIgnoreCase) -or -not (Test-Path $fullPath -PathType Leaf)) {
         $res.StatusCode = 404
         $bytes = $Utf8NoBom.GetBytes('404 Not Found')
-        $res.OutputStream.Write($bytes, 0, $bytes.Length)
+        if ($method -ne 'HEAD') {
+          $res.OutputStream.Write($bytes, 0, $bytes.Length)
+        }
         $res.Close()
         continue
       }
@@ -357,7 +360,9 @@ try {
       $res.Headers['Cache-Control'] = 'no-cache'
       $bytes = [System.IO.File]::ReadAllBytes($fullPath)
       $res.ContentLength64 = $bytes.Length
-      $res.OutputStream.Write($bytes, 0, $bytes.Length)
+      if ($method -ne 'HEAD') {
+        $res.OutputStream.Write($bytes, 0, $bytes.Length)
+      }
       $res.Close()
     } catch {
       if ($ctx -and $ctx.Response) {

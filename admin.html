@@ -11,40 +11,111 @@
   <link rel="stylesheet" href="assets/css/admin.css" />
 </head>
 <body>
-  <!-- Protected Admin Login Gate -->
+  <!-- Protected Admin Login Gate (Split-Screen Right-Side Login) -->
   <div id="loginGate" class="login-gate">
-    <div class="login-card">
-      <div class="login-brand">
-        <div class="studio-logo-mark">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-            <path d="M4 5L12 19L20 5H15.6L12 12.2L8.4 5H4Z" fill="#FFFFFF"/>
-            <path d="M10.2 5L12 8.4L13.8 5H10.2Z" fill="#F97316"/>
-          </svg>
-        </div>
-        <div>
-          <h1>Vanguard Visual Studio</h1>
-          <p>Authorized Administrator Access Only</p>
+    <section class="gate-showcase" aria-label="Visual Studio Overview">
+      <div class="gate-topbar">
+        <a href="index.html" class="gate-brand-link">
+          <div class="studio-logo-mark" id="adminGateBrandMark">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+              <path d="M4 5L12 19L20 5H15.6L12 12.2L8.4 5H4Z" fill="#FFFFFF"/>
+              <path d="M10.2 5L12 8.4L13.8 5H10.2Z" fill="#F97316"/>
+            </svg>
+          </div>
+          <img id="adminGateLogoImg" class="gate-brand-img" src="" alt="Company Logo" style="display:none;" />
+          <div class="gate-brand-text">
+            <span class="gate-brand-name" id="adminGateBrandName">RAMAN <span>WEIGHTRONICS</span></span>
+            <span class="gate-brand-sub" id="adminGateBrandTagline">Visual Studio Admin</span>
+          </div>
+        </a>
+
+        <a href="index.html" class="gate-back-pill">&larr; Back to Website</a>
+      </div>
+
+      <div class="gate-hero-copy">
+        <span class="gate-kicker"><span class="gate-kicker-dot"></span>Administrator Portal</span>
+        <h1>Live Visual Studio for <span>Industrial Catalogs</span></h1>
+        <p class="gate-lead">
+          Customize text blocks, section colours, logos, cropped product photos, specifications, and WhatsApp sales routes with instant live preview.
+        </p>
+
+        <div class="gate-feature-grid">
+          <div class="gate-glass-card">
+            <strong>Click-to-Edit Canvas</strong>
+            <span>Inspect and style headings, buttons, and product cards live across desktop, tablet, and mobile viewports.</span>
+          </div>
+          <div class="gate-glass-card">
+            <strong>Built-In Image Cropper</strong>
+            <span>Crop, zoom, and upload high-resolution product photos directly to your storefront.</span>
+          </div>
         </div>
       </div>
 
-      <form id="adminLoginForm" class="login-form">
-        <div class="field-group">
-          <label for="loginUsername">Admin Username</label>
-          <input type="text" id="loginUsername" autocomplete="username" placeholder="Enter admin username" required />
-        </div>
-        <div class="field-group">
-          <label for="loginPassword">Password</label>
-          <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Enter password" required />
-        </div>
-        <div id="loginErrorBox" class="error-banner" role="alert"></div>
-        <button type="submit" id="loginSubmitBtn" class="btn-studio-primary" style="width: 100%; justify-content: center;">
-          Sign In to Visual Editor
-        </button>
-      </form>
-      <div class="login-footer-note">
-        Protected by server-side PBKDF2 authentication &amp; HttpOnly sessions.
+      <div class="gate-footer-note">
+        Protected by server-side PBKDF2 / HMAC-SHA256 authentication &amp; HttpOnly session cookies.
       </div>
-    </div>
+    </section>
+
+    <main class="gate-panel-side">
+      <div class="login-card">
+        <div class="login-card-head">
+          <div class="login-eyebrow">Admin Authentication</div>
+          <h1>Sign In to Visual Studio</h1>
+          <p>Authorized Administrator Access Only</p>
+        </div>
+
+        <form id="adminLoginForm" class="login-form">
+          <div class="field-group">
+            <label for="loginUsername">Admin Username</label>
+            <div class="gate-input-wrap">
+              <span class="gate-input-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                </svg>
+              </span>
+              <input type="text" id="loginUsername" autocomplete="username" placeholder="Enter admin username" required />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="loginPassword">Password</label>
+            <div class="gate-input-wrap has-toggle">
+              <span class="gate-input-icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                </svg>
+              </span>
+              <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Enter password" required />
+              <button type="button" id="adminPwdToggleBtn" class="gate-pwd-toggle" aria-label="Show password" aria-pressed="false">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="gate-options-row">
+            <label class="gate-check-label">
+              <input type="checkbox" id="rememberAdminHint" />
+              <span>Remember username</span>
+            </label>
+            <span>HttpOnly Cookie</span>
+          </div>
+
+          <div id="loginErrorBox" class="error-banner" role="alert"></div>
+          <button type="submit" id="loginSubmitBtn" class="btn-gate-submit">
+            Sign In to Visual Editor
+          </button>
+        </form>
+
+        <div class="login-footer-note">
+          <a href="index.html">&larr; Storefront</a>
+          <a href="login.html">B2B Buyer Portal &rarr;</a>
+        </div>
+      </div>
+    </main>
   </div>
 
   <!-- Canva-Like Visual Editor Workspace -->

@@ -10,6 +10,7 @@
 
   const DEFAULT_CONTENT = window.VANGUARD_DEFAULT_CONTENT;
   const RFQ_STORAGE_KEY = 'vanguard_rfq_quote_list_v1';
+  const BUYER_STORAGE_KEY = 'vanguard_b2b_buyer_v1';
 
   const isEditorPreview =
     new URLSearchParams(window.location.search).get('editorPreview') === '1' &&
@@ -87,7 +88,31 @@
     rfqCompanyName: document.getElementById('rfqCompanyName'),
     sendBatchWhatsappBtn: document.getElementById('sendBatchWhatsappBtn'),
     corporateEnquiryForm: document.getElementById('corporateEnquiryForm'),
-    contactFormFeedback: document.getElementById('contactFormFeedback')
+    contactFormFeedback: document.getElementById('contactFormFeedback'),
+
+    // Login Drawer & Header Login Trigger
+    openLoginDrawerBtn: document.getElementById('openLoginDrawerBtn'),
+    headerLoginLabel: document.getElementById('headerLoginLabel'),
+    mobileLoginTriggerBtn: document.getElementById('mobileLoginTriggerBtn'),
+    loginDrawerBackdrop: document.getElementById('loginDrawerBackdrop'),
+    loginDrawerCloseBtn: document.getElementById('loginDrawerCloseBtn'),
+    drawerBuyerPane: document.getElementById('drawerBuyerPane'),
+    drawerAdminPane: document.getElementById('drawerAdminPane'),
+    drawerBuyerForm: document.getElementById('drawerBuyerForm'),
+    drawerBuyerActiveCard: document.getElementById('drawerBuyerActiveCard'),
+    drawerBuyerActiveName: document.getElementById('drawerBuyerActiveName'),
+    drawerBuyerActiveMeta: document.getElementById('drawerBuyerActiveMeta'),
+    drawerBuyerSignOutBtn: document.getElementById('drawerBuyerSignOutBtn'),
+    drawerBuyerFeedback: document.getElementById('drawerBuyerFeedback'),
+    drawerAdminForm: document.getElementById('drawerAdminForm'),
+    drawerAdminActiveCard: document.getElementById('drawerAdminActiveCard'),
+    drawerAdminActiveUser: document.getElementById('drawerAdminActiveUser'),
+    drawerAdminLogoutBtn: document.getElementById('drawerAdminLogoutBtn'),
+    drawerAdminUsername: document.getElementById('drawerAdminUsername'),
+    drawerAdminPassword: document.getElementById('drawerAdminPassword'),
+    drawerPwdToggleBtn: document.getElementById('drawerPwdToggleBtn'),
+    drawerAdminFeedback: document.getElementById('drawerAdminFeedback'),
+    drawerAdminSubmitBtn: document.getElementById('drawerAdminSubmitBtn')
   };
 
   /* --------------------------------------------------------------------------
@@ -955,6 +980,7 @@
       if (e.key === 'Escape') {
         closeSpecModal();
         closeRfqDrawer();
+        closeLoginDrawer();
       }
     });
   }
@@ -1117,7 +1143,7 @@
         `• Requirement: ${details}`
       ].join('\n');
 
-      const url = buildWhatsAppUrl(waMessage);
+    const url = buildWhatsAppUrl(waMessage);
       window.open(url, '_blank', 'noopener,noreferrer');
 
       els.contactFormFeedback.classList.remove('is-error');
@@ -1125,6 +1151,251 @@
         `Your enquiry is formatted for WhatsApp! If a new tab did not open automatically, <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">click here to send via WhatsApp</a>.`;
       els.contactFormFeedback.classList.add('is-success');
     });
+  }
+
+  /* --------------------------------------------------------------------------
+     Right-Side Login Drawer (B2B Buyer Profile + Admin Portal Login)
+     -------------------------------------------------------------------------- */
+  function loadBuyerProfile() {
+    try {
+      const raw = localStorage.getItem(BUYER_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.name ? parsed : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function applyBuyerAutoFill(profile) {
+    if (!profile) return;
+    if (els.rfqCompanyName && !els.rfqCompanyName.value.trim()) {
+      els.rfqCompanyName.value = profile.company || '';
+    }
+    const inqName = document.getElementById('inqName');
+    const inqCompany = document.getElementById('inqCompany');
+    const inqPhone = document.getElementById('inqPhone');
+    if (inqName && !inqName.value.trim()) inqName.value = profile.name || '';
+    if (inqCompany && !inqCompany.value.trim()) inqCompany.value = profile.company || '';
+    if (inqPhone && !inqPhone.value.trim()) inqPhone.value = profile.phone || '';
+  }
+
+  function refreshLoginUiState(adminInfo = null) {
+    const buyer = loadBuyerProfile();
+    if (buyer) applyBuyerAutoFill(buyer);
+
+    if (els.drawerBuyerActiveCard && els.drawerBuyerForm) {
+      if (buyer) {
+        els.drawerBuyerForm.style.display = 'none';
+        els.drawerBuyerActiveCard.style.display = 'block';
+        if (els.drawerBuyerActiveName) els.drawerBuyerActiveName.textContent = buyer.name;
+        if (els.drawerBuyerActiveMeta) {
+          els.drawerBuyerActiveMeta.textContent = [buyer.company, buyer.phone, buyer.email]
+            .filter(Boolean)
+            .join(' • ');
+        }
+      } else {
+        els.drawerBuyerForm.style.display = 'block';
+        els.drawerBuyerActiveCard.style.display = 'none';
+      }
+    }
+
+    if (adminInfo && adminInfo.authenticated && els.drawerAdminActiveCard && els.drawerAdminForm) {
+      els.drawerAdminForm.style.display = 'none';
+      els.drawerAdminActiveCard.style.display = 'block';
+      if (els.drawerAdminActiveUser) {
+        els.drawerAdminActiveUser.textContent = `Signed in as ${adminInfo.username || 'admin'}`;
+      }
+    }
+
+    if (els.openLoginDrawerBtn && els.headerLoginLabel) {
+      if (adminInfo && adminInfo.authenticated) {
+        els.openLoginDrawerBtn.classList.add('is-signed-in');
+        els.headerLoginLabel.textContent = 'Admin';
+      } else if (buyer) {
+        els.openLoginDrawerBtn.classList.add('is-signed-in');
+        const firstName = buyer.name.trim().split(/\s+/)[0] || 'Account';
+        els.headerLoginLabel.textContent = firstName.length > 12 ? `${firstName.slice(0, 11)}…` : firstName;
+      } else {
+        els.openLoginDrawerBtn.classList.remove('is-signed-in');
+        els.headerLoginLabel.textContent = 'Login';
+      }
+    }
+  }
+
+  function openLoginDrawer(defaultTab = 'buyer') {
+    if (!els.loginDrawerBackdrop) return;
+    document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
+      const active = btn.getAttribute('data-drawer-tab') === defaultTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    if (els.drawerBuyerPane) els.drawerBuyerPane.classList.toggle('is-active', defaultTab === 'buyer');
+    if (els.drawerAdminPane) els.drawerAdminPane.classList.toggle('is-active', defaultTab === 'admin');
+    els.loginDrawerBackdrop.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeLoginDrawer() {
+    if (!els.loginDrawerBackdrop) return;
+    els.loginDrawerBackdrop.classList.remove('is-open');
+    document.body.style.overflow = '';
+  }
+
+  function initLoginDrawer() {
+    if (!els.loginDrawerBackdrop) return;
+
+    if (els.openLoginDrawerBtn) {
+      els.openLoginDrawerBtn.addEventListener('click', () => openLoginDrawer('buyer'));
+    }
+    if (els.mobileLoginTriggerBtn) {
+      els.mobileLoginTriggerBtn.addEventListener('click', () => {
+        if (els.mobileNavDrawer) els.mobileNavDrawer.classList.remove('is-open');
+        if (els.mobileMenuToggle) els.mobileMenuToggle.setAttribute('aria-expanded', 'false');
+        openLoginDrawer('buyer');
+      });
+    }
+    if (els.loginDrawerCloseBtn) {
+      els.loginDrawerCloseBtn.addEventListener('click', closeLoginDrawer);
+    }
+    els.loginDrawerBackdrop.addEventListener('click', (e) => {
+      if (e.target === els.loginDrawerBackdrop) closeLoginDrawer();
+    });
+
+    document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.getAttribute('data-drawer-tab');
+        document.querySelectorAll('[data-drawer-tab]').forEach((b) => {
+          const active = b === btn;
+          b.classList.toggle('is-active', active);
+          b.setAttribute('aria-selected', String(active));
+        });
+        if (els.drawerBuyerPane) els.drawerBuyerPane.classList.toggle('is-active', tab === 'buyer');
+        if (els.drawerAdminPane) els.drawerAdminPane.classList.toggle('is-active', tab === 'admin');
+      });
+    });
+
+    if (els.drawerPwdToggleBtn && els.drawerAdminPassword) {
+      els.drawerPwdToggleBtn.addEventListener('click', () => {
+        const isPwd = els.drawerAdminPassword.type === 'password';
+        els.drawerAdminPassword.type = isPwd ? 'text' : 'password';
+        els.drawerPwdToggleBtn.setAttribute('aria-pressed', String(isPwd));
+        els.drawerPwdToggleBtn.setAttribute('aria-label', isPwd ? 'Hide password' : 'Show password');
+      });
+    }
+
+    if (els.drawerBuyerForm) {
+      els.drawerBuyerForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = document.getElementById('drawerBuyerName').value.trim();
+        const company = document.getElementById('drawerBuyerCompany').value.trim();
+        const phone = document.getElementById('drawerBuyerPhone').value.trim();
+        const email = document.getElementById('drawerBuyerEmail').value.trim();
+
+        if (!name || !company || !phone) {
+          if (els.drawerBuyerFeedback) {
+            els.drawerBuyerFeedback.className = 'form-feedback is-error';
+            els.drawerBuyerFeedback.textContent = 'Please complete your name, company, and phone number.';
+          }
+          return;
+        }
+
+        try {
+          localStorage.setItem(
+            BUYER_STORAGE_KEY,
+            JSON.stringify({ name, company, phone, email, signedInAt: new Date().toISOString() })
+          );
+        } catch {
+          // ignore
+        }
+        if (els.drawerBuyerFeedback) {
+          els.drawerBuyerFeedback.className = 'form-feedback is-success';
+          els.drawerBuyerFeedback.textContent = 'Buyer profile active! Company details synced for RFQ.';
+        }
+        refreshLoginUiState();
+      });
+    }
+
+    if (els.drawerBuyerSignOutBtn) {
+      els.drawerBuyerSignOutBtn.addEventListener('click', () => {
+        try {
+          localStorage.removeItem(BUYER_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        if (els.drawerBuyerFeedback) {
+          els.drawerBuyerFeedback.className = 'form-feedback';
+          els.drawerBuyerFeedback.textContent = '';
+        }
+        refreshLoginUiState();
+      });
+    }
+
+    if (els.drawerAdminForm) {
+      els.drawerAdminForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (els.drawerAdminFeedback) {
+          els.drawerAdminFeedback.className = 'form-feedback';
+          els.drawerAdminFeedback.textContent = '';
+        }
+        const username = els.drawerAdminUsername.value.trim();
+        const password = els.drawerAdminPassword.value;
+        if (!username || !password) return;
+
+        els.drawerAdminSubmitBtn.disabled = true;
+        els.drawerAdminSubmitBtn.textContent = 'Signing in...';
+
+        try {
+          const resp = await fetch('/api/login', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password })
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) {
+            throw new Error(data.error || `Sign in failed (${resp.status})`);
+          }
+          if (els.drawerAdminFeedback) {
+            els.drawerAdminFeedback.className = 'form-feedback is-success';
+            els.drawerAdminFeedback.textContent = 'Authenticated! Redirecting to Visual Studio...';
+          }
+          window.location.href = 'admin.html';
+        } catch (err) {
+          if (els.drawerAdminFeedback) {
+            els.drawerAdminFeedback.className = 'form-feedback is-error';
+            els.drawerAdminFeedback.textContent =
+              err.message || 'Unable to reach admin authentication API.';
+          }
+        } finally {
+          els.drawerAdminSubmitBtn.disabled = false;
+          els.drawerAdminSubmitBtn.textContent = 'Sign In to Admin Studio';
+        }
+      });
+    }
+
+    if (els.drawerAdminLogoutBtn) {
+      els.drawerAdminLogoutBtn.addEventListener('click', async () => {
+        try {
+          await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', body: '{}' });
+        } catch {
+          // ignore
+        }
+        if (els.drawerAdminActiveCard) els.drawerAdminActiveCard.style.display = 'none';
+        if (els.drawerAdminForm) els.drawerAdminForm.style.display = 'block';
+        refreshLoginUiState({ authenticated: false });
+      });
+    }
+
+    refreshLoginUiState();
+    if (!isEditorPreview && window.location.protocol !== 'file:') {
+      fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && data.authenticated) refreshLoginUiState(data);
+        })
+        .catch(() => {});
+    }
   }
 
   function initImageFallbacks() {
@@ -1311,6 +1582,7 @@
     initSearch();
     initSpecModal();
     initRfqDrawer();
+    initLoginDrawer();
     initContactForm();
     initRevealAnimations();
     hydrateAll();

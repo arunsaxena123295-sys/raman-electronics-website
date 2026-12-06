@@ -8,6 +8,7 @@
   'use strict';
 
   const DEFAULT_CONTENT = window.VANGUARD_DEFAULT_CONTENT;
+  const ADMIN_USER_HINT_KEY = 'vanguard_admin_user_hint';
 
   const state = {
     authenticated: false,
@@ -155,6 +156,7 @@
   }
 
   function showLoginGate(msg = '') {
+    document.body.classList.remove('is-editor-active');
     els.loginGate.style.display = 'grid';
     els.editorShell.style.display = 'none';
     if (msg) {
@@ -166,6 +168,7 @@
   }
 
   async function enterEditor() {
+    document.body.classList.add('is-editor-active');
     els.loginGate.style.display = 'none';
     els.editorShell.style.display = 'flex';
     await loadContentFromServer();
@@ -204,7 +207,63 @@
     }
   }
 
+  async function hydrateGateBranding() {
+    let company = (DEFAULT_CONTENT && DEFAULT_CONTENT.company) || {};
+    if (window.location.protocol !== 'file:') {
+      for (const url of ['/api/content', 'data/site-content.json']) {
+        try {
+          const resp = await fetch(url, { cache: 'no-store' });
+          if (!resp.ok) continue;
+          const data = await resp.json();
+          if (data && data.company) {
+            company = data.company;
+            break;
+          }
+        } catch {
+          // try next
+        }
+      }
+    }
+    const nameEl = document.getElementById('adminGateBrandName');
+    const tagEl = document.getElementById('adminGateBrandTagline');
+    const logoImg = document.getElementById('adminGateLogoImg');
+    const brandMark = document.getElementById('adminGateBrandMark');
+    if (nameEl) {
+      nameEl.innerHTML = `${escapeHtml(company.name || 'VANGUARD')}<span>${escapeHtml(company.nameAccent || '')}</span>`;
+    }
+    if (tagEl && company.tagline) {
+      tagEl.textContent = company.tagline;
+    }
+    if (company.logoImage && logoImg && brandMark) {
+      brandMark.style.display = 'none';
+      logoImg.src = company.logoImage;
+      logoImg.style.display = 'block';
+    }
+  }
+
   function initAuthEvents() {
+    const pwdToggleBtn = document.getElementById('adminPwdToggleBtn');
+    const rememberHintEl = document.getElementById('rememberAdminHint');
+
+    if (pwdToggleBtn && els.loginPassword) {
+      pwdToggleBtn.addEventListener('click', () => {
+        const isPwd = els.loginPassword.type === 'password';
+        els.loginPassword.type = isPwd ? 'text' : 'password';
+        pwdToggleBtn.setAttribute('aria-pressed', String(isPwd));
+        pwdToggleBtn.setAttribute('aria-label', isPwd ? 'Hide password' : 'Show password');
+      });
+    }
+
+    try {
+      const remembered = localStorage.getItem(ADMIN_USER_HINT_KEY);
+      if (remembered && els.loginUsername) {
+        els.loginUsername.value = remembered;
+        if (rememberHintEl) rememberHintEl.checked = true;
+      }
+    } catch {
+      // ignore
+    }
+
     els.adminLoginForm.addEventListener('submit', async (e) => {
       e.preventDefault();
       els.loginErrorBox.classList.remove('is-visible');
@@ -212,18 +271,28 @@
       els.loginSubmitBtn.textContent = 'Signing in...';
 
       try {
+        const enteredUser = els.loginUsername.value.trim();
         const res = await apiJson('/api/login', {
           method: 'POST',
           body: JSON.stringify({
-            username: els.loginUsername.value.trim(),
+            username: enteredUser,
             password: els.loginPassword.value
           })
         });
+        try {
+          if (rememberHintEl && rememberHintEl.checked) {
+            localStorage.setItem(ADMIN_USER_HINT_KEY, enteredUser);
+          } else {
+            localStorage.removeItem(ADMIN_USER_HINT_KEY);
+          }
+        } catch {
+          // ignore
+        }
         state.authenticated = true;
         state.username = res.username;
         els.loginPassword.value = '';
         await enterEditor();
-        showToast('Signed in to Vanguard Visual Studio');
+        showToast('Signed in to Visual Studio');
       } catch (err) {
         els.loginErrorBox.textContent = err.message;
         els.loginErrorBox.classList.add('is-visible');
@@ -1629,6 +1698,7 @@
      Bootstrap
      -------------------------------------------------------------------------- */
   function init() {
+    hydrateGateBranding();
     initAuthEvents();
     initWorkspaceControls();
     initCropper();
