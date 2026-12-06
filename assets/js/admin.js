@@ -54,6 +54,9 @@
     previewFrame: document.getElementById('previewFrame'),
     propertiesPanel: document.getElementById('propertiesPanel'),
     studioToast: document.getElementById('studioToast'),
+    studioWorkspace: document.getElementById('studioWorkspace'),
+    mobilePaneBar: document.getElementById('mobilePaneBar'),
+    studioTopTitle: document.getElementById('studioTopTitle'),
 
     // Cropper modal
     cropModalBackdrop: document.getElementById('cropModalBackdrop'),
@@ -198,6 +201,14 @@
       state.savedContent = deepClone(DEFAULT_CONTENT);
       state.draftContent = deepClone(DEFAULT_CONTENT);
     }
+    if (els.studioTopTitle && state.draftContent && state.draftContent.company) {
+      const brand = `${state.draftContent.company.name || ''}${
+        state.draftContent.company.nameAccent ? ' ' + state.draftContent.company.nameAccent : ''
+      }`
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (brand) els.studioTopTitle.textContent = `${brand} Studio`;
+    }
     setDirty(false);
     if (state.iframeReady && els.previewFrame.contentWindow) {
       els.previewFrame.contentWindow.postMessage(
@@ -316,7 +327,24 @@
   /* --------------------------------------------------------------------------
      Topbar, Viewport Switcher & Iframe Bridge
      -------------------------------------------------------------------------- */
+  function setMobilePaneMode(mode) {
+    if (!els.studioWorkspace || !els.mobilePaneBar) return;
+    els.studioWorkspace.classList.remove('mobile-view-split', 'mobile-view-preview', 'mobile-view-editor');
+    els.studioWorkspace.classList.add(`mobile-view-${mode}`);
+    els.mobilePaneBar.querySelectorAll('[data-mobile-pane]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-mobile-pane') === mode);
+    });
+  }
+
   function initWorkspaceControls() {
+    if (els.mobilePaneBar) {
+      els.mobilePaneBar.querySelectorAll('[data-mobile-pane]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setMobilePaneMode(btn.getAttribute('data-mobile-pane'));
+        });
+      });
+    }
+
     document.querySelectorAll('[data-viewport]').forEach((btn) => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('[data-viewport]').forEach((b) => b.classList.remove('is-active'));
@@ -342,6 +370,14 @@
     document.querySelectorAll('.rail-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         setActiveTab(btn.getAttribute('data-tab'));
+        if (window.innerWidth <= 860) {
+          if (els.studioWorkspace && els.studioWorkspace.classList.contains('mobile-view-preview')) {
+            setMobilePaneMode('editor');
+          }
+          if (els.propertiesPanel) {
+            els.propertiesPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }
       });
     });
 
@@ -398,6 +434,14 @@
           setActiveTab('company');
         } else {
           setActiveTab('inspector');
+        }
+        if (window.innerWidth <= 860) {
+          if (els.studioWorkspace && els.studioWorkspace.classList.contains('mobile-view-preview')) {
+            setMobilePaneMode('editor');
+          }
+          if (els.propertiesPanel) {
+            els.propertiesPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
         }
       }
     });
@@ -1434,6 +1478,22 @@
       </div>
 
       <div class="panel-card">
+        <div class="field-group"><label>Database Backup &amp; GitHub Sync (site-content.json)</label></div>
+        <p style="font-size: 0.76rem; color: var(--studio-muted); margin-bottom: 10px; line-height: 1.45;">
+          Export the full catalog &amp; company JSON database to commit to GitHub (<code style="font-family:var(--font-mono);">data/site-content.json</code>), or restore from a JSON backup.
+        </p>
+        <div style="display:grid; gap:8px;">
+          <button type="button" id="exportDbJsonBtn" class="btn-mini btn-mini-primary" style="width:100%; padding:9px;">
+            Download site-content.json Backup
+          </button>
+          <label class="btn-mini" style="width:100%; padding:9px; text-align:center; cursor:pointer;">
+            Import site-content.json
+            <input type="file" id="importDbJsonFile" accept="application/json,.json" style="display:none;" />
+          </label>
+        </div>
+      </div>
+
+      <div class="panel-card">
         <div class="field-group"><label>Admin Security &mdash; Change Password</label></div>
         <form id="changePasswordForm">
           <div class="field-group">
@@ -1502,6 +1562,42 @@
         c.socials[net] = e.target.value.trim();
         pushDraftToPreview();
       });
+    });
+
+    document.getElementById('exportDbJsonBtn').addEventListener('click', () => {
+      const jsonStr = JSON.stringify(state.draftContent, null, 2);
+      const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'site-content.json';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Downloaded site-content.json database');
+    });
+
+    document.getElementById('importDbJsonFile').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || ''));
+          if (!parsed || !parsed.company || !parsed.blocks || !parsed.categories || !parsed.products) {
+            throw new Error('Invalid site-content.json schema');
+          }
+          parsed.blocks = { ...DEFAULT_CONTENT.blocks, ...(parsed.blocks || {}) };
+          state.draftContent = parsed;
+          pushDraftToPreview();
+          renderCompanyPanel();
+          showToast('Imported database into draft — click Save Changes to publish');
+        } catch (err) {
+          showToast(`Import failed: ${err.message}`);
+        }
+      };
+      reader.readAsText(file);
     });
 
     document.getElementById('changePasswordForm').addEventListener('submit', async (e) => {

@@ -129,7 +129,7 @@
             <path d="M10.2 5L12 8.4L13.8 5H10.2Z" fill="#F97316"/>
           </svg>
         </div>
-        <span class="studio-title">Vanguard Visual Editor</span>
+        <span class="studio-title" id="studioTopTitle">Vanguard Visual Editor</span>
         <span id="dirtyBadge" class="status-pill is-saved">All changes saved</span>
       </div>
 
@@ -140,15 +140,22 @@
       </div>
 
       <div class="topbar-actions">
-        <button type="button" id="cancelChangesBtn" class="btn-studio-ghost" disabled>Cancel Changes</button>
-        <a href="index.html" target="_blank" rel="noopener noreferrer" class="btn-studio-secondary">Preview Website</a>
+        <button type="button" id="cancelChangesBtn" class="btn-studio-ghost" disabled>Cancel</button>
+        <a href="index.html" target="_blank" rel="noopener noreferrer" class="btn-studio-secondary">Preview</a>
         <button type="button" id="saveChangesBtn" class="btn-studio-primary" disabled>Save Changes</button>
         <button type="button" id="logoutBtn" class="btn-studio-danger-outline" title="Sign Out">Logout</button>
       </div>
     </header>
 
+    <!-- Mobile / Tablet View Mode Bar (visible <= 860px) -->
+    <div class="mobile-pane-bar" id="mobilePaneBar" role="group" aria-label="Workspace view">
+      <button type="button" class="mobile-pane-btn is-active" data-mobile-pane="split">Split View</button>
+      <button type="button" class="mobile-pane-btn" data-mobile-pane="preview">Live Preview</button>
+      <button type="button" class="mobile-pane-btn" data-mobile-pane="editor">Editor Panel</button>
+    </div>
+
     <!-- Main 3-Pane Canva Studio Body -->
-    <div class="studio-workspace">
+    <div class="studio-workspace" id="studioWorkspace">
       <!-- Left Tool Rail -->
       <nav class="studio-rail" aria-label="Editor Sections">
         <button type="button" class="rail-btn is-active" data-tab="inspector">
