@@ -292,6 +292,7 @@
         const backupContent = state.pendingBackup && state.pendingBackup.content;
         if (!backupContent) return;
         backupContent.blocks = { ...DEFAULT_CONTENT.blocks, ...(backupContent.blocks || {}) };
+        backupContent.design = { ...(DEFAULT_CONTENT.design || {}), ...(backupContent.design || {}) };
         state.draftContent = deepClone(backupContent);
         state.pendingBackup = null;
         pushDraftToPreview();
@@ -398,6 +399,15 @@
     }
   }
 
+  function scrollPreviewTo(selector) {
+    if (state.iframeReady && els.previewFrame.contentWindow && selector) {
+      els.previewFrame.contentWindow.postMessage(
+        { type: 'VG_EDITOR_SCROLL_TO', selector },
+        window.location.origin
+      );
+    }
+  }
+
   /* --------------------------------------------------------------------------
      Authentication & Bootstrapping
      -------------------------------------------------------------------------- */
@@ -462,6 +472,7 @@
     }
     if (loaded) {
       loaded.blocks = { ...DEFAULT_CONTENT.blocks, ...(loaded.blocks || {}) };
+      loaded.design = { ...(DEFAULT_CONTENT.design || {}), ...(loaded.design || {}) };
       state.savedContent = deepClone(loaded);
       state.draftContent = deepClone(loaded);
       try {
@@ -791,6 +802,8 @@
 
     if (state.activeTab === 'inspector') {
       renderInspectorPanel();
+    } else if (state.activeTab === 'design') {
+      renderDesignPanel();
     } else if (state.activeTab === 'products') {
       renderProductsPanel();
     } else if (state.activeTab === 'categories') {
@@ -829,6 +842,7 @@
             <button type="button" class="btn-mini" data-quick-block="hero.bgImage">Replace / Crop Hero Image</button>
             <button type="button" class="btn-mini" data-quick-block="about.p1">Edit About Us Content</button>
             <button type="button" class="btn-mini" data-quick-block="vision.missionText">Edit Our Mission</button>
+            <button type="button" class="btn-mini" id="jumpDesignBtn">Open Design A-to-Z Studio</button>
             <button type="button" class="btn-mini btn-mini-primary" id="jumpCompanyBtn">Company Logo, Contacts &amp; WhatsApp</button>
           </div>
         </div>`;
@@ -842,6 +856,8 @@
         });
       });
 
+      const jd = document.getElementById('jumpDesignBtn');
+      if (jd) jd.addEventListener('click', () => setActiveTab('design'));
       const jc = document.getElementById('jumpCompanyBtn');
       if (jc) jc.addEventListener('click', () => setActiveTab('company'));
       return;
@@ -870,13 +886,131 @@
     }
   }
 
+  function getDefaultDesign() {
+    return deepClone(DEFAULT_CONTENT.design || {});
+  }
+
+  function ensureDesignDraft() {
+    if (!state.draftContent.design) {
+      state.draftContent.design = getDefaultDesign();
+    } else {
+      state.draftContent.design = { ...getDefaultDesign(), ...state.draftContent.design };
+    }
+    return state.draftContent.design;
+  }
+
+  function renderCommonPositionCard(block) {
+    const ox = Number(block.offsetX) || 0;
+    const oy = Number(block.offsetY) || 0;
+    const op = block.opacity !== '' && block.opacity !== undefined ? Number(block.opacity) : 1;
+    return `
+      <div class="panel-card">
+        <div class="inspector-section-head">Position, Layer &amp; Visibility</div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label>Move Left / Right</label>
+            <div class="slider-row">
+              <input type="range" id="commonOffsetX" min="-160" max="160" step="2" value="${ox}" />
+              <span class="slider-val" id="commonOffsetXVal">${ox}px</span>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Move Up / Down</label>
+            <div class="slider-row">
+              <input type="range" id="commonOffsetY" min="-160" max="160" step="2" value="${oy}" />
+              <span class="slider-val" id="commonOffsetYVal">${oy}px</span>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="commonZIndex">Layer Order (Z-Index)</label>
+            <input type="number" id="commonZIndex" min="-10" max="3000" placeholder="Auto" value="${escapeHtml(block.zIndex ?? '')}" />
+          </div>
+          <div class="field-group">
+            <label>Opacity</label>
+            <div class="slider-row">
+              <input type="range" id="commonOpacity" min="0.1" max="1" step="0.05" value="${op}" />
+              <span class="slider-val" id="commonOpacityVal">${Math.round(op * 100)}%</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+          <button type="button" class="btn-mini ${block.hidden ? 'is-off' : ''}" id="commonToggleHiddenBtn">
+            ${block.hidden ? 'Hidden (Click to Show)' : 'Visible (Click to Hide)'}
+          </button>
+          <button type="button" class="btn-mini" id="commonResetPosBtn">Reset Position</button>
+        </div>
+      </div>`;
+  }
+
+  function wireCommonPositionCard(block, rerenderFn) {
+    const oxEl = document.getElementById('commonOffsetX');
+    const oyEl = document.getElementById('commonOffsetY');
+    const opEl = document.getElementById('commonOpacity');
+    const zEl = document.getElementById('commonZIndex');
+    const hidBtn = document.getElementById('commonToggleHiddenBtn');
+    const resetPosBtn = document.getElementById('commonResetPosBtn');
+
+    if (oxEl) {
+      oxEl.addEventListener('input', (e) => {
+        block.offsetX = Number(e.target.value);
+        const v = document.getElementById('commonOffsetXVal');
+        if (v) v.textContent = `${block.offsetX}px`;
+        pushDraftToPreview();
+      });
+    }
+    if (oyEl) {
+      oyEl.addEventListener('input', (e) => {
+        block.offsetY = Number(e.target.value);
+        const v = document.getElementById('commonOffsetYVal');
+        if (v) v.textContent = `${block.offsetY}px`;
+        pushDraftToPreview();
+      });
+    }
+    if (zEl) {
+      zEl.addEventListener('input', (e) => {
+        block.zIndex = e.target.value;
+        pushDraftToPreview();
+      });
+    }
+    if (opEl) {
+      opEl.addEventListener('input', (e) => {
+        block.opacity = e.target.value === '1' ? '' : e.target.value;
+        const v = document.getElementById('commonOpacityVal');
+        if (v) v.textContent = `${Math.round(Number(e.target.value) * 100)}%`;
+        pushDraftToPreview();
+      });
+    }
+    if (hidBtn) {
+      hidBtn.addEventListener('click', () => {
+        block.hidden = !block.hidden;
+        pushDraftToPreview();
+        rerenderFn();
+      });
+    }
+    if (resetPosBtn) {
+      resetPosBtn.addEventListener('click', () => {
+        block.offsetX = 0;
+        block.offsetY = 0;
+        block.zIndex = '';
+        block.opacity = '';
+        block.hidden = false;
+        pushDraftToPreview();
+        rerenderFn();
+      });
+    }
+  }
+
   function renderTextBlockInspector(sel, block) {
+    const rerender = () => renderTextBlockInspector(sel, block);
     els.propertiesPanel.innerHTML = `
       <div class="panel-header">
         <div class="panel-eyebrow">Text Element</div>
         <h2>${escapeHtml(sel.label || sel.id)}</h2>
       </div>
       <div class="panel-card">
+        <div class="inspector-section-head">Content &amp; Typography</div>
         <div class="field-group">
           <label for="propTextVal">Text Content</label>
           <textarea id="propTextVal">${escapeHtml(block.text || '')}</textarea>
@@ -898,14 +1032,39 @@
             </select>
           </div>
         </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="propTextAlign">Text Alignment</label>
+            <select id="propTextAlign">
+              <option value="" ${!block.textAlign ? 'selected' : ''}>Default</option>
+              <option value="left" ${block.textAlign === 'left' ? 'selected' : ''}>Left</option>
+              <option value="center" ${block.textAlign === 'center' ? 'selected' : ''}>Center</option>
+              <option value="right" ${block.textAlign === 'right' ? 'selected' : ''}>Right</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="propTextTransform">Text Case</label>
+            <select id="propTextTransform">
+              <option value="" ${!block.textTransform ? 'selected' : ''}>Default</option>
+              <option value="none" ${block.textTransform === 'none' ? 'selected' : ''}>Normal</option>
+              <option value="uppercase" ${block.textTransform === 'uppercase' ? 'selected' : ''}>UPPERCASE</option>
+              <option value="capitalize" ${block.textTransform === 'capitalize' ? 'selected' : ''}>Capitalize</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="propLetterSpacing">Letter Spacing (em)</label>
+            <input type="number" id="propLetterSpacing" step="0.01" min="-0.05" max="0.4" placeholder="Default" value="${escapeHtml(block.letterSpacing ?? '')}" />
+          </div>
+          <div class="field-group">
+            <label for="propTextRadius">Badge Radius (px)</label>
+            <input type="number" id="propTextRadius" min="0" max="50" placeholder="Default" value="${escapeHtml(block.borderRadius ?? '')}" />
+          </div>
+        </div>
         <div class="field-group">
-          <label for="propTextAlign">Text Alignment</label>
-          <select id="propTextAlign">
-            <option value="" ${!block.textAlign ? 'selected' : ''}>Default</option>
-            <option value="left" ${block.textAlign === 'left' ? 'selected' : ''}>Left</option>
-            <option value="center" ${block.textAlign === 'center' ? 'selected' : ''}>Center</option>
-            <option value="right" ${block.textAlign === 'right' ? 'selected' : ''}>Right</option>
-          </select>
+          <label for="propTextPadding">Padding (e.g. 6px 14px)</label>
+          <input type="text" id="propTextPadding" placeholder="Default" value="${escapeHtml(block.padding || '')}" />
         </div>
         <div class="field-group">
           <label>Text Colour</label>
@@ -921,7 +1080,8 @@
             <button type="button" class="btn-mini" id="resetBgColorBtn">Reset</button>
           </div>
         </div>
-      </div>`;
+      </div>
+      ${renderCommonPositionCard(block)}`;
 
     document.getElementById('propTextVal').addEventListener('input', (e) => {
       block.text = e.target.value;
@@ -937,6 +1097,22 @@
     });
     document.getElementById('propTextAlign').addEventListener('change', (e) => {
       block.textAlign = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('propTextTransform').addEventListener('change', (e) => {
+      block.textTransform = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('propLetterSpacing').addEventListener('input', (e) => {
+      block.letterSpacing = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('propTextRadius').addEventListener('input', (e) => {
+      block.borderRadius = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('propTextPadding').addEventListener('input', (e) => {
+      block.padding = e.target.value;
       pushDraftToPreview();
     });
     document.getElementById('propTextColor').addEventListener('input', (e) => {
@@ -957,15 +1133,35 @@
       document.getElementById('propBgColor').value = '#0b1220';
       pushDraftToPreview();
     });
+    wireCommonPositionCard(block, rerender);
   }
 
   function renderButtonBlockInspector(sel, block) {
+    const rerender = () => renderButtonBlockInspector(sel, block);
+    const curShape = block.shape || '';
+    const curRadius = block.borderRadius !== '' && block.borderRadius !== undefined ? Number(block.borderRadius) : '';
+    const curSize = block.sizePreset || '';
+    const curPx = block.paddingX !== '' && block.paddingX !== undefined ? Number(block.paddingX) : '';
+    const curPy = block.paddingY !== '' && block.paddingY !== undefined ? Number(block.paddingY) : '';
+    const curWidthMode = block.widthMode || '';
+    const curAlign = block.alignSelf || '';
+    const curPosMode = block.positionMode || '';
+    const curCorner = block.fixedCorner || 'bottom-right';
+    const curShadow = block.shadow || '';
+    const isWhatsappLink = block.href === 'whatsapp://general' || String(sel.id || '').toLowerCase().includes('whatsapp');
+
     els.propertiesPanel.innerHTML = `
       <div class="panel-header">
-        <div class="panel-eyebrow">Button Element</div>
+        <div class="panel-eyebrow">A-to-Z Button Designer</div>
         <h2>${escapeHtml(sel.label || sel.id)}</h2>
+        <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
+          <button type="button" class="btn-mini" id="btnGoGlobalDesign">&larr; All Global Buttons</button>
+          ${isWhatsappLink ? '<button type="button" class="btn-mini btn-mini-primary" id="btnGoWaSettings">Edit WhatsApp Number</button>' : ''}
+        </div>
       </div>
+
       <div class="panel-card">
+        <div class="inspector-section-head">Label &amp; Action</div>
         <div class="field-group">
           <label for="btnTextVal">Button Label</label>
           <input type="text" id="btnTextVal" value="${escapeHtml(block.text || '')}" />
@@ -973,20 +1169,122 @@
         <div class="field-group">
           <label for="btnHrefVal">Link / Action Target</label>
           <input type="text" id="btnHrefVal" value="${escapeHtml(block.href || '')}" placeholder="#products or whatsapp://general or https://..." />
-          <div style="display:flex; gap:6px; margin-top:6px;">
+          <div style="display:flex; gap:6px; margin-top:6px; flex-wrap:wrap;">
             <button type="button" class="btn-mini" data-preset-href="whatsapp://general">WhatsApp Quote</button>
             <button type="button" class="btn-mini" data-preset-href="#products">Catalog</button>
+            <button type="button" class="btn-mini" data-preset-href="#inquiry-status">Status</button>
             <button type="button" class="btn-mini" data-preset-href="#contact">Contact</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="inspector-section-head">Button Shape, Size &amp; Width</div>
+        <div class="field-group">
+          <label>Shape Preset</label>
+          <div class="pill-toggle-row">
+            ${[
+              ['', 'Global'],
+              ['square', 'Square'],
+              ['sharp', 'Sharp'],
+              ['rounded', 'Rounded'],
+              ['soft', 'Soft'],
+              ['pill', 'Pill'],
+              ['custom', 'Custom']
+            ]
+              .map(
+                ([val, lbl]) =>
+                  `<button type="button" class="pill-toggle ${curShape === val ? 'is-active' : ''}" data-btn-shape="${val}">${lbl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Custom Corner Radius</label>
+          <div class="slider-row">
+            <input type="range" id="btnRadiusSlider" min="0" max="48" value="${curRadius !== '' ? curRadius : 10}" />
+            <span class="slider-val" id="btnRadiusVal">${curRadius !== '' ? curRadius + 'px' : 'Auto'}</span>
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Size Preset</label>
+          <div class="pill-toggle-row">
+            ${[
+              ['', 'Global'],
+              ['xs', 'XS'],
+              ['sm', 'SM'],
+              ['md', 'MD'],
+              ['lg', 'LG'],
+              ['xl', 'XL']
+            ]
+              .map(
+                ([val, lbl]) =>
+                  `<button type="button" class="pill-toggle ${curSize === val ? 'is-active' : ''}" data-btn-size="${val}">${lbl}</button>`
+              )
+              .join('')}
           </div>
         </div>
         <div class="grid-2">
           <div class="field-group">
-            <label>Button Background</label>
+            <label>Padding X (Width)</label>
+            <div class="slider-row">
+              <input type="range" id="btnPxSlider" min="4" max="56" value="${curPx !== '' ? curPx : 18}" />
+              <span class="slider-val" id="btnPxVal">${curPx !== '' ? curPx + 'px' : 'Auto'}</span>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Padding Y (Height)</label>
+            <div class="slider-row">
+              <input type="range" id="btnPySlider" min="2" max="36" value="${curPy !== '' ? curPy : 11}" />
+              <span class="slider-val" id="btnPyVal">${curPy !== '' ? curPy + 'px' : 'Auto'}</span>
+            </div>
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Width Mode</label>
+          <div class="pill-toggle-row">
+            ${[
+              ['', 'Default'],
+              ['auto', 'Fit Text'],
+              ['full', 'Full 100%'],
+              ['custom', 'Fixed px']
+            ]
+              .map(
+                ([val, lbl]) =>
+                  `<button type="button" class="pill-toggle ${curWidthMode === val ? 'is-active' : ''}" data-btn-width="${val}">${lbl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        ${
+          curWidthMode === 'custom'
+            ? `<div class="field-group">
+                 <label for="btnCustomWidthVal">Exact Width (px)</label>
+                 <input type="number" id="btnCustomWidthVal" min="60" max="600" placeholder="220" value="${escapeHtml(block.customWidth || 220)}" />
+               </div>`
+            : ''
+        }
+      </div>
+
+      <div class="panel-card">
+        <div class="inspector-section-head">Colors, Gradient, Border &amp; Shadow</div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label>Fill / Start</label>
             <div class="color-row">
               <input type="color" id="btnBgColor" value="${escapeHtml(block.bgColor || '#ea580c')}" />
               <button type="button" class="btn-mini" id="resetBtnBg">Reset</button>
             </div>
           </div>
+          <div class="field-group">
+            <label>Gradient End</label>
+            <div class="color-row">
+              <input type="color" id="btnGradEndColor" value="${escapeHtml(block.bgGradientEnd || '#f97316')}" />
+              <button type="button" class="btn-mini" id="resetBtnGrad">Clear</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2">
           <div class="field-group">
             <label>Text Colour</label>
             <div class="color-row">
@@ -994,8 +1292,138 @@
               <button type="button" class="btn-mini" id="resetBtnColor">Reset</button>
             </div>
           </div>
+          <div class="field-group">
+            <label>Border Colour</label>
+            <div class="color-row">
+              <input type="color" id="btnBorderColor" value="${escapeHtml(block.borderColor || '#fb923c')}" />
+              <button type="button" class="btn-mini" id="resetBtnBorder">Clear</button>
+            </div>
+          </div>
         </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="btnBorderWidth">Border Thickness (px)</label>
+            <input type="number" id="btnBorderWidth" min="0" max="8" placeholder="Auto" value="${escapeHtml(block.borderWidth ?? '')}" />
+          </div>
+          <div class="field-group">
+            <label for="btnFontSize">Font Size (px)</label>
+            <input type="number" id="btnFontSize" min="10" max="32" placeholder="Auto" value="${escapeHtml(block.fontSize || '')}" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="btnFontWeight">Font Weight</label>
+            <select id="btnFontWeight">
+              <option value="" ${!block.fontWeight ? 'selected' : ''}>Global</option>
+              <option value="500" ${block.fontWeight === '500' ? 'selected' : ''}>Medium (500)</option>
+              <option value="600" ${block.fontWeight === '600' ? 'selected' : ''}>SemiBold (600)</option>
+              <option value="700" ${block.fontWeight === '700' ? 'selected' : ''}>Bold (700)</option>
+              <option value="800" ${block.fontWeight === '800' ? 'selected' : ''}>ExtraBold (800)</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="btnTransform">Text Case</label>
+            <select id="btnTransform">
+              <option value="" ${!block.textTransform ? 'selected' : ''}>Global</option>
+              <option value="none" ${block.textTransform === 'none' ? 'selected' : ''}>Normal</option>
+              <option value="uppercase" ${block.textTransform === 'uppercase' ? 'selected' : ''}>UPPERCASE</option>
+              <option value="capitalize" ${block.textTransform === 'capitalize' ? 'selected' : ''}>Capitalize</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Shadow Style</label>
+          <div class="pill-toggle-row">
+            ${[
+              ['', 'Global'],
+              ['none', 'None'],
+              ['subtle', 'Soft'],
+              ['glow', 'Glow'],
+              ['hard', 'Hard']
+            ]
+              .map(
+                ([val, lbl]) =>
+                  `<button type="button" class="pill-toggle ${curShadow === val ? 'is-active' : ''}" data-btn-shadow="${val}">${lbl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="inspector-section-head">Alignment, Order &amp; Floating Placement</div>
+        <div class="field-group">
+          <label>Horizontal Alignment</label>
+          <div class="pill-toggle-row">
+            ${[
+              ['', 'Default'],
+              ['left', 'Left'],
+              ['center', 'Center'],
+              ['right', 'Right']
+            ]
+              .map(
+                ([val, lbl]) =>
+                  `<button type="button" class="pill-toggle ${curAlign === val ? 'is-active' : ''}" data-btn-align="${val}">${lbl}</button>`
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="btnFlexOrder">Order Priority</label>
+            <input type="number" id="btnFlexOrder" min="-20" max="50" placeholder="Auto" value="${escapeHtml(block.order ?? '')}" />
+          </div>
+          <div class="field-group">
+            <label>Position Mode</label>
+            <div class="pill-toggle-row">
+              <button type="button" class="pill-toggle ${curPosMode !== 'fixed' ? 'is-active' : ''}" data-btn-pos="flow">Inline</button>
+              <button type="button" class="pill-toggle ${curPosMode === 'fixed' ? 'is-active' : ''}" data-btn-pos="fixed">Floating</button>
+            </div>
+          </div>
+        </div>
+        ${
+          curPosMode === 'fixed'
+            ? `<div class="field-group">
+                 <label>Screen Corner</label>
+                 <div class="pill-toggle-row">
+                   ${[
+                     ['bottom-right', 'Bottom-Right'],
+                     ['bottom-left', 'Bottom-Left'],
+                     ['top-right', 'Top-Right'],
+                     ['top-left', 'Top-Left']
+                   ]
+                     .map(
+                       ([val, lbl]) =>
+                         `<button type="button" class="pill-toggle ${curCorner === val ? 'is-active' : ''}" data-btn-corner="${val}">${lbl}</button>`
+                     )
+                     .join('')}
+                 </div>
+               </div>
+               <div class="grid-2">
+                 <div class="field-group">
+                   <label for="btnFixedX">Corner Offset X (px)</label>
+                   <input type="number" id="btnFixedX" min="0" max="300" value="${escapeHtml(block.fixedOffsetX ?? 22)}" />
+                 </div>
+                 <div class="field-group">
+                   <label for="btnFixedY">Corner Offset Y (px)</label>
+                   <input type="number" id="btnFixedY" min="0" max="300" value="${escapeHtml(block.fixedOffsetY ?? 22)}" />
+                 </div>
+               </div>`
+            : ''
+        }
+      </div>
+
+      ${renderCommonPositionCard(block)}
+      <div class="panel-card">
+        <button type="button" class="btn-mini" id="resetAllBtnOverrides" style="width:100%; justify-content:center;">Reset All Style Overrides on This Button</button>
       </div>`;
+
+    document.getElementById('btnGoGlobalDesign').addEventListener('click', () => {
+      state.activeDesignSubTab = 'buttons';
+      setActiveTab('design');
+    });
+    const waSetBtn = document.getElementById('btnGoWaSettings');
+    if (waSetBtn) waSetBtn.addEventListener('click', () => setActiveTab('company'));
 
     document.getElementById('btnTextVal').addEventListener('input', (e) => {
       block.text = e.target.value;
@@ -1013,13 +1441,87 @@
         pushDraftToPreview();
       });
     });
+
+    els.propertiesPanel.querySelectorAll('[data-btn-shape]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const val = b.getAttribute('data-btn-shape');
+        block.shape = val;
+        if (val === 'square') block.borderRadius = 0;
+        else if (val === 'sharp') block.borderRadius = 4;
+        else if (val === 'rounded') block.borderRadius = 10;
+        else if (val === 'soft') block.borderRadius = 16;
+        else if (val === 'pill') block.borderRadius = 9999;
+        else if (val === '') block.borderRadius = '';
+        pushDraftToPreview();
+        rerender();
+      });
+    });
+
+    document.getElementById('btnRadiusSlider').addEventListener('input', (e) => {
+      block.shape = 'custom';
+      block.borderRadius = Number(e.target.value);
+      const valEl = document.getElementById('btnRadiusVal');
+      if (valEl) valEl.textContent = `${block.borderRadius}px`;
+      pushDraftToPreview();
+    });
+
+    els.propertiesPanel.querySelectorAll('[data-btn-size]').forEach((b) => {
+      b.addEventListener('click', () => {
+        block.sizePreset = b.getAttribute('data-btn-size');
+        if (block.sizePreset === '') {
+          block.paddingX = '';
+          block.paddingY = '';
+        }
+        pushDraftToPreview();
+        rerender();
+      });
+    });
+
+    document.getElementById('btnPxSlider').addEventListener('input', (e) => {
+      block.paddingX = Number(e.target.value);
+      const v = document.getElementById('btnPxVal');
+      if (v) v.textContent = `${block.paddingX}px`;
+      pushDraftToPreview();
+    });
+    document.getElementById('btnPySlider').addEventListener('input', (e) => {
+      block.paddingY = Number(e.target.value);
+      const v = document.getElementById('btnPyVal');
+      if (v) v.textContent = `${block.paddingY}px`;
+      pushDraftToPreview();
+    });
+
+    els.propertiesPanel.querySelectorAll('[data-btn-width]').forEach((b) => {
+      b.addEventListener('click', () => {
+        block.widthMode = b.getAttribute('data-btn-width');
+        pushDraftToPreview();
+        rerender();
+      });
+    });
+    const cwInput = document.getElementById('btnCustomWidthVal');
+    if (cwInput) {
+      cwInput.addEventListener('input', (e) => {
+        block.customWidth = e.target.value;
+        pushDraftToPreview();
+      });
+    }
+
     document.getElementById('btnBgColor').addEventListener('input', (e) => {
       block.bgColor = e.target.value;
       pushDraftToPreview();
     });
     document.getElementById('resetBtnBg').addEventListener('click', () => {
       block.bgColor = '';
+      block.bgGradientEnd = '';
       document.getElementById('btnBgColor').value = '#ea580c';
+      pushDraftToPreview();
+    });
+    document.getElementById('btnGradEndColor').addEventListener('input', (e) => {
+      if (!block.bgColor) block.bgColor = '#ea580c';
+      block.bgGradientEnd = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('resetBtnGrad').addEventListener('click', () => {
+      block.bgGradientEnd = '';
       pushDraftToPreview();
     });
     document.getElementById('btnTextColor').addEventListener('input', (e) => {
@@ -1030,6 +1532,87 @@
       block.color = '';
       document.getElementById('btnTextColor').value = '#ffffff';
       pushDraftToPreview();
+    });
+    document.getElementById('btnBorderColor').addEventListener('input', (e) => {
+      block.borderColor = e.target.value;
+      if (block.borderWidth === '' || block.borderWidth === undefined) block.borderWidth = 1;
+      pushDraftToPreview();
+    });
+    document.getElementById('resetBtnBorder').addEventListener('click', () => {
+      block.borderColor = '';
+      block.borderWidth = '';
+      document.getElementById('btnBorderWidth').value = '';
+      pushDraftToPreview();
+    });
+    document.getElementById('btnBorderWidth').addEventListener('input', (e) => {
+      block.borderWidth = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('btnFontSize').addEventListener('input', (e) => {
+      block.fontSize = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('btnFontWeight').addEventListener('change', (e) => {
+      block.fontWeight = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('btnTransform').addEventListener('change', (e) => {
+      block.textTransform = e.target.value;
+      pushDraftToPreview();
+    });
+
+    els.propertiesPanel.querySelectorAll('[data-btn-shadow]').forEach((b) => {
+      b.addEventListener('click', () => {
+        block.shadow = b.getAttribute('data-btn-shadow');
+        pushDraftToPreview();
+        rerender();
+      });
+    });
+
+    els.propertiesPanel.querySelectorAll('[data-btn-align]').forEach((b) => {
+      b.addEventListener('click', () => {
+        block.alignSelf = b.getAttribute('data-btn-align');
+        pushDraftToPreview();
+        rerender();
+      });
+    });
+
+    document.getElementById('btnFlexOrder').addEventListener('input', (e) => {
+      block.order = e.target.value;
+      pushDraftToPreview();
+    });
+
+    els.propertiesPanel.querySelectorAll('[data-btn-pos]').forEach((b) => {
+      b.addEventListener('click', () => {
+        block.positionMode = b.getAttribute('data-btn-pos') === 'fixed' ? 'fixed' : '';
+        pushDraftToPreview();
+        rerender();
+      });
+    });
+    els.propertiesPanel.querySelectorAll('[data-btn-corner]').forEach((b) => {
+      b.addEventListener('click', () => {
+        block.fixedCorner = b.getAttribute('data-btn-corner');
+        pushDraftToPreview();
+        rerender();
+      });
+    });
+    const fxEl = document.getElementById('btnFixedX');
+    const fyEl = document.getElementById('btnFixedY');
+    if (fxEl) fxEl.addEventListener('input', (e) => { block.fixedOffsetX = e.target.value; pushDraftToPreview(); });
+    if (fyEl) fyEl.addEventListener('input', (e) => { block.fixedOffsetY = e.target.value; pushDraftToPreview(); });
+
+    wireCommonPositionCard(block, rerender);
+
+    document.getElementById('resetAllBtnOverrides').addEventListener('click', () => {
+      const preservedText = block.text;
+      const preservedHref = block.href;
+      Object.keys(block).forEach((k) => {
+        if (k !== 'type') delete block[k];
+      });
+      block.text = preservedText;
+      if (preservedHref !== undefined) block.href = preservedHref;
+      pushDraftToPreview();
+      rerender();
     });
   }
 
@@ -1069,7 +1652,24 @@
             <input type="range" id="imgPosY" min="0" max="100" value="${pos.y}" />
           </div>
         </div>
-      </div>`;
+        <div class="grid-2">
+          <div class="field-group">
+            <label>Image Radius</label>
+            <div class="slider-row">
+              <input type="range" id="imgRadiusSlider" min="0" max="48" value="${escapeHtml(block.borderRadius ?? 0)}" />
+              <span class="slider-val" id="imgRadiusVal">${block.borderRadius !== '' && block.borderRadius !== undefined ? block.borderRadius + 'px' : 'Auto'}</span>
+            </div>
+          </div>
+          <div class="field-group">
+            <label for="imgFitSelect">Image Fit</label>
+            <select id="imgFitSelect">
+              <option value="cover" ${(block.objectFit || 'cover') === 'cover' ? 'selected' : ''}>Cover (Fill)</option>
+              <option value="contain" ${block.objectFit === 'contain' ? 'selected' : ''}>Contain (Full)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      ${renderCommonPositionCard(block)}`;
 
     const fileInput = document.getElementById('inspectorImgFile');
     fileInput.addEventListener('change', (e) => {
@@ -1112,38 +1712,83 @@
     };
     document.getElementById('imgPosX').addEventListener('input', updatePos);
     document.getElementById('imgPosY').addEventListener('input', updatePos);
+    document.getElementById('imgRadiusSlider').addEventListener('input', (e) => {
+      block.borderRadius = Number(e.target.value);
+      const v = document.getElementById('imgRadiusVal');
+      if (v) v.textContent = `${block.borderRadius}px`;
+      pushDraftToPreview();
+    });
+    document.getElementById('imgFitSelect').addEventListener('change', (e) => {
+      block.objectFit = e.target.value;
+      pushDraftToPreview();
+    });
+    wireCommonPositionCard(block, () => renderImageBlockInspector(sel, block));
   }
 
   function renderSectionBlockInspector(sel, block) {
+    const rerender = () => renderSectionBlockInspector(sel, block);
     els.propertiesPanel.innerHTML = `
       <div class="panel-header">
         <div class="panel-eyebrow">Section Container</div>
         <h2>${escapeHtml(sel.label || sel.id)}</h2>
+        <div style="margin-top:6px;">
+          <button type="button" class="btn-mini" id="secGoOrderBtn">&larr; Manage All Sections Order</button>
+        </div>
       </div>
       <div class="panel-card">
+        <div class="inspector-section-head">Background, Text &amp; Spacing</div>
         <div class="field-group">
-          <label>Section Background Colour</label>
+          <label>Section Background Start</label>
           <div class="color-row">
             <input type="color" id="secBgColor" value="${escapeHtml(block.bgColor || '#09101e')}" />
-            <button type="button" class="btn-mini" id="resetSecBgBtn">Reset Default</button>
+            <button type="button" class="btn-mini" id="resetSecBgBtn">Reset</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label>Gradient Bottom Colour (Optional)</label>
+          <div class="color-row">
+            <input type="color" id="secGradEndColor" value="${escapeHtml(block.bgGradientEnd || '#060b14')}" />
+            <button type="button" class="btn-mini" id="resetSecGradBtn">Clear</button>
           </div>
         </div>
         <div class="field-group">
           <label>Section Default Text Colour</label>
           <div class="color-row">
             <input type="color" id="secTextColor" value="${escapeHtml(block.color || '#f1f5f9')}" />
-            <button type="button" class="btn-mini" id="resetSecTextBtn">Reset Default</button>
+            <button type="button" class="btn-mini" id="resetSecTextBtn">Reset</button>
           </div>
         </div>
-      </div>`;
+        <div class="field-group">
+          <label>Vertical Section Padding</label>
+          <div class="slider-row">
+            <input type="range" id="secPadYSlider" min="16" max="120" value="${escapeHtml(block.paddingY ?? 56)}" />
+            <span class="slider-val" id="secPadYVal">${block.paddingY ? block.paddingY + 'px' : 'Auto'}</span>
+          </div>
+        </div>
+      </div>
+      ${renderCommonPositionCard(block)}`;
 
+    document.getElementById('secGoOrderBtn').addEventListener('click', () => {
+      state.activeDesignSubTab = 'sections';
+      setActiveTab('design');
+    });
     document.getElementById('secBgColor').addEventListener('input', (e) => {
       block.bgColor = e.target.value;
       pushDraftToPreview();
     });
     document.getElementById('resetSecBgBtn').addEventListener('click', () => {
       block.bgColor = '';
+      block.bgGradientEnd = '';
       document.getElementById('secBgColor').value = '#09101e';
+      pushDraftToPreview();
+    });
+    document.getElementById('secGradEndColor').addEventListener('input', (e) => {
+      if (!block.bgColor) block.bgColor = '#09101e';
+      block.bgGradientEnd = e.target.value;
+      pushDraftToPreview();
+    });
+    document.getElementById('resetSecGradBtn').addEventListener('click', () => {
+      block.bgGradientEnd = '';
       pushDraftToPreview();
     });
     document.getElementById('secTextColor').addEventListener('input', (e) => {
@@ -1155,6 +1800,1007 @@
       document.getElementById('secTextColor').value = '#f1f5f9';
       pushDraftToPreview();
     });
+    document.getElementById('secPadYSlider').addEventListener('input', (e) => {
+      block.paddingY = Number(e.target.value);
+      const v = document.getElementById('secPadYVal');
+      if (v) v.textContent = `${block.paddingY}px`;
+      pushDraftToPreview();
+    });
+    wireCommonPositionCard(block, rerender);
+  }
+
+  /* --------------------------------------------------------------------------
+     2B. A-to-Z Global Design Studio Panel
+     -------------------------------------------------------------------------- */
+  const DESIGN_PRESETS = [
+    {
+      id: 'industrial-dark',
+      name: 'Industrial Orange',
+      patch: {
+        preset: 'industrial-dark',
+        primaryAccent: '#ea580c',
+        primaryAccentHover: '#f97316',
+        whatsappColor: '#16a34a',
+        pageBgColor: '#060b14',
+        cardBgColor: '#10192b',
+        elevatedBgColor: '#0b1220',
+        textPrimaryColor: '#f1f5f9',
+        textMutedColor: '#94a3b8',
+        borderColor: '#243247',
+        buttonShape: 'default',
+        buttonRadius: '',
+        buttonShadow: 'default',
+        buttonHoverEffect: 'default',
+        cardRadius: '',
+        inputRadius: '',
+        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
+      }
+    },
+    {
+      id: 'cobalt-pill',
+      name: 'Midnight Cobalt Pill',
+      patch: {
+        preset: 'cobalt-pill',
+        primaryAccent: '#2563eb',
+        primaryAccentHover: '#3b82f6',
+        whatsappColor: '#10b981',
+        pageBgColor: '#040916',
+        cardBgColor: '#0d172e',
+        elevatedBgColor: '#091224',
+        textPrimaryColor: '#f8fafc',
+        textMutedColor: '#94a3b8',
+        borderColor: 'rgba(59, 130, 246, 0.28)',
+        buttonShape: 'pill',
+        buttonRadius: 9999,
+        buttonShadow: 'glow',
+        buttonHoverEffect: 'lift',
+        cardRadius: 18,
+        inputRadius: 14,
+        fontFamily: "'Inter', system-ui, -apple-system, sans-serif"
+      }
+    },
+    {
+      id: 'emerald-square',
+      name: 'Emerald Precision',
+      patch: {
+        preset: 'emerald-square',
+        primaryAccent: '#059669',
+        primaryAccentHover: '#10b981',
+        whatsappColor: '#16a34a',
+        pageBgColor: '#040c0a',
+        cardBgColor: '#0b1916',
+        elevatedBgColor: '#081310',
+        textPrimaryColor: '#ecfdf5',
+        textMutedColor: '#94a3b8',
+        borderColor: 'rgba(16, 185, 129, 0.28)',
+        buttonShape: 'square',
+        buttonRadius: 0,
+        buttonShadow: 'hard',
+        buttonHoverEffect: 'press',
+        cardRadius: 4,
+        inputRadius: 2,
+        fontFamily: "'Space Grotesk', system-ui, sans-serif"
+      }
+    },
+    {
+      id: 'light-corporate',
+      name: 'Light Corporate',
+      patch: {
+        preset: 'light-corporate',
+        primaryAccent: '#2563eb',
+        primaryAccentHover: '#1d4ed8',
+        whatsappColor: '#16a34a',
+        pageBgColor: '#f1f5f9',
+        cardBgColor: '#ffffff',
+        elevatedBgColor: '#e2e8f0',
+        textPrimaryColor: '#0f172a',
+        textMutedColor: '#475569',
+        borderColor: '#cbd5e1',
+        buttonShape: 'rounded',
+        buttonRadius: 10,
+        buttonShadow: 'subtle',
+        buttonHoverEffect: 'lift',
+        cardRadius: 14,
+        inputRadius: 10,
+        fontFamily: "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif"
+      }
+    },
+    {
+      id: 'amber-steel',
+      name: 'Heavy Amber Steel',
+      patch: {
+        preset: 'amber-steel',
+        primaryAccent: '#d97706',
+        primaryAccentHover: '#f59e0b',
+        whatsappColor: '#16a34a',
+        pageBgColor: '#0d0f13',
+        cardBgColor: '#171b22',
+        elevatedBgColor: '#12161c',
+        textPrimaryColor: '#fef3c7',
+        textMutedColor: '#a1a1aa',
+        borderColor: 'rgba(245, 158, 11, 0.28)',
+        buttonShape: 'soft',
+        buttonRadius: 16,
+        buttonShadow: 'subtle',
+        buttonHoverEffect: 'scale',
+        cardRadius: 16,
+        inputRadius: 12,
+        fontFamily: "'Poppins', system-ui, sans-serif"
+      }
+    },
+    {
+      id: 'crimson-tactical',
+      name: 'Crimson Tactical',
+      patch: {
+        preset: 'crimson-tactical',
+        primaryAccent: '#e11d48',
+        primaryAccentHover: '#f43f5e',
+        whatsappColor: '#16a34a',
+        pageBgColor: '#09090b',
+        cardBgColor: '#18181b',
+        elevatedBgColor: '#121215',
+        textPrimaryColor: '#fafafa',
+        textMutedColor: '#a1a1aa',
+        borderColor: 'rgba(244, 63, 94, 0.28)',
+        buttonShape: 'sharp',
+        buttonRadius: 4,
+        buttonShadow: 'glow',
+        buttonHoverEffect: 'glow',
+        cardRadius: 8,
+        inputRadius: 6,
+        fontFamily: "'Montserrat', system-ui, sans-serif"
+      }
+    }
+  ];
+
+  function renderDesignPanel() {
+    const d = ensureDesignDraft();
+    const sub = state.activeDesignSubTab || 'presets';
+
+    const HEADER_LABELS = {
+      rfq: 'Quote Bundle Button',
+      whatsapp: 'Header WhatsApp CTA',
+      status: 'Inquiry Status Button',
+      login: 'Buyer Login Button'
+    };
+
+    const SECTION_META = {
+      hero: { title: '1. Hero Banner & Sidebar', blockId: 'hero.section', sel: '#home' },
+      trust: { title: '2. Trust Pillars Strip', blockId: 'trust.section', sel: '[data-section-key="trust"]' },
+      categories: { title: '3. Categories Bento Grid', blockId: 'categories.section', sel: '#categories' },
+      products: { title: '4. Products Catalog', blockId: 'products.section', sel: '#products' },
+      about: { title: '5. About Us & Stats', blockId: 'about.section', sel: '#about' },
+      vision: { title: '6. Vision & Mission', blockId: 'vision.section', sel: '#vision' },
+      'inquiry-status': { title: '7. Live Inquiry Status', blockId: 'status.section', sel: '#inquiry-status' },
+      contact: { title: '8. Corporate Contact Form', blockId: 'contact.section', sel: '#contact' }
+    };
+
+    const BUTTON_Friendly = {
+      'header.ctaRfq': 'Header: Quote Bundle',
+      'header.ctaWhatsapp': 'Header: WhatsApp CTA',
+      'header.ctaStatus': 'Header: Inquiry Status',
+      'header.ctaLogin': 'Header: Login Button',
+      'hero.ctaPrimary': 'Hero: Explore Catalog',
+      'hero.ctaWhatsapp': 'Hero: Instant WhatsApp',
+      'status.ctaCheck': 'Status: Check Button',
+      'contact.ctaWhatsapp': 'Contact: Direct WhatsApp',
+      'contact.ctaSubmit': 'Contact: Form Submit',
+      'floating.ctaWhatsapp': 'Floating: Corner WhatsApp',
+      'nav.cta': 'Top Menu CTA'
+    };
+
+    let bodyHtml = '';
+
+    if (sub === 'presets') {
+      bodyHtml = `
+        <div class="panel-card">
+          <div class="inspector-section-head">1-Click Theme Presets</div>
+          <div class="preset-grid">
+            ${DESIGN_PRESETS.map(
+              (p) => `
+              <button type="button" class="preset-card ${d.preset === p.id ? 'is-active' : ''}" data-apply-preset="${p.id}">
+                <div class="preset-swatches">
+                  <span class="preset-dot" style="background:${p.patch.pageBgColor};"></span>
+                  <span class="preset-dot" style="background:${p.patch.primaryAccent};"></span>
+                  <span class="preset-dot" style="background:${p.patch.whatsappColor};"></span>
+                  <span class="preset-pill-sample" style="background:${p.patch.primaryAccent}; border-radius:${p.patch.buttonRadius || 8}px;">Btn</span>
+                </div>
+                <span class="preset-name">${escapeHtml(p.name)}</span>
+              </button>`
+            ).join('')}
+          </div>
+          <button type="button" class="btn-mini" id="resetFullDesignBtn" style="width:100%; justify-content:center; margin-top:10px;">
+            Reset Full Design to Original Theme
+          </button>
+        </div>
+
+        <div class="panel-card">
+          <div class="inspector-section-head">Global Color Palette</div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label>Primary Accent</label>
+              <input type="color" id="dsPrimaryAccent" value="${escapeHtml(d.primaryAccent || '#ea580c')}" />
+            </div>
+            <div class="field-group">
+              <label>Accent Hover</label>
+              <input type="color" id="dsPrimaryHover" value="${escapeHtml(d.primaryAccentHover || '#f97316')}" />
+            </div>
+            <div class="field-group">
+              <label>WhatsApp Action</label>
+              <input type="color" id="dsWaColor" value="${escapeHtml(d.whatsappColor || '#16a34a')}" />
+            </div>
+            <div class="field-group">
+              <label>Page Background</label>
+              <input type="color" id="dsPageBg" value="${escapeHtml(d.pageBgColor || '#060b14')}" />
+            </div>
+            <div class="field-group">
+              <label>Card Surface</label>
+              <input type="color" id="dsCardBg" value="${escapeHtml(d.cardBgColor || '#10192b')}" />
+            </div>
+            <div class="field-group">
+              <label>Alt Section Surface</label>
+              <input type="color" id="dsElevBg" value="${escapeHtml(d.elevatedBgColor || '#0b1220')}" />
+            </div>
+            <div class="field-group">
+              <label>Main Text Colour</label>
+              <input type="color" id="dsTextColor" value="${escapeHtml(d.textPrimaryColor || '#f1f5f9')}" />
+            </div>
+            <div class="field-group">
+              <label>Muted Text Colour</label>
+              <input type="color" id="dsMutedColor" value="${escapeHtml(d.textMutedColor || '#94a3b8')}" />
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="inspector-section-head">Typography &amp; Global Corners</div>
+          <div class="field-group">
+            <label for="dsFontFamily">Website Font Family</label>
+            <select id="dsFontFamily">
+              <option value="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" ${(d.fontFamily || '').includes('Plus Jakarta Sans') ? 'selected' : ''}>Plus Jakarta Sans (Default)</option>
+              <option value="'Inter', system-ui, sans-serif" ${(d.fontFamily || '').includes('Inter') ? 'selected' : ''}>Inter Clean</option>
+              <option value="'Poppins', system-ui, sans-serif" ${(d.fontFamily || '').includes('Poppins') ? 'selected' : ''}>Poppins Geometric</option>
+              <option value="'Space Grotesk', system-ui, sans-serif" ${(d.fontFamily || '').includes('Space Grotesk') ? 'selected' : ''}>Space Grotesk Tech</option>
+              <option value="'Roboto', system-ui, sans-serif" ${(d.fontFamily || '').includes('Roboto') ? 'selected' : ''}>Roboto Classic</option>
+              <option value="'Montserrat', system-ui, sans-serif" ${(d.fontFamily || '').includes('Montserrat') ? 'selected' : ''}>Montserrat Bold</option>
+            </select>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label>Base Font Size</label>
+              <div class="slider-row">
+                <input type="range" id="dsBaseFs" min="12" max="20" value="${Number(d.baseFontSize) || 15}" />
+                <span class="slider-val" id="dsBaseFsVal">${Number(d.baseFontSize) || 15}px</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="dsHeadWeight">Heading Weight</label>
+              <select id="dsHeadWeight">
+                <option value="600" ${String(d.headingWeight) === '600' ? 'selected' : ''}>SemiBold (600)</option>
+                <option value="700" ${String(d.headingWeight) === '700' ? 'selected' : ''}>Bold (700)</option>
+                <option value="800" ${String(d.headingWeight || '800') === '800' ? 'selected' : ''}>ExtraBold (800)</option>
+                <option value="900" ${String(d.headingWeight) === '900' ? 'selected' : ''}>Black (900)</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label>Card Corner Radius</label>
+              <div class="slider-row">
+                <input type="range" id="dsCardRadius" min="0" max="32" value="${d.cardRadius !== '' && d.cardRadius !== undefined ? Number(d.cardRadius) : 12}" />
+                <span class="slider-val" id="dsCardRadiusVal">${d.cardRadius !== '' && d.cardRadius !== undefined ? d.cardRadius + 'px' : 'Auto'}</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Input Field Radius</label>
+              <div class="slider-row">
+                <input type="range" id="dsInputRadius" min="0" max="28" value="${d.inputRadius !== '' && d.inputRadius !== undefined ? Number(d.inputRadius) : 8}" />
+                <span class="slider-val" id="dsInputRadiusVal">${d.inputRadius !== '' && d.inputRadius !== undefined ? d.inputRadius + 'px' : 'Auto'}</span>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    } else if (sub === 'buttons') {
+      const btnEntries = Object.entries(state.draftContent.blocks || {}).filter(([, b]) => b && b.type === 'button');
+      bodyHtml = `
+        <div class="panel-card">
+          <div class="inspector-section-head">All Buttons Global Shape &amp; Size</div>
+          <div class="field-group">
+            <label>Global Button Shape</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['default', 'Default'],
+                ['square', 'Square (0px)'],
+                ['sharp', 'Sharp (4px)'],
+                ['rounded', 'Rounded'],
+                ['soft', 'Soft (16px)'],
+                ['pill', 'Pill']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.buttonShape || 'default') === val ? 'is-active' : ''}" data-ds-btn-shape="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Custom Corner Radius Slider</label>
+            <div class="slider-row">
+              <input type="range" id="dsBtnRadius" min="0" max="40" value="${d.buttonRadius !== '' && d.buttonRadius !== undefined ? Number(d.buttonRadius) : 10}" />
+              <span class="slider-val" id="dsBtnRadiusVal">${d.buttonRadius !== '' && d.buttonRadius !== undefined ? d.buttonRadius + 'px' : 'Auto'}</span>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Global Button Size</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['default', 'Default'],
+                ['xs', 'XS'],
+                ['sm', 'SM'],
+                ['md', 'MD'],
+                ['lg', 'LG'],
+                ['xl', 'XL']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.buttonSize || 'default') === val ? 'is-active' : ''}" data-ds-btn-size="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label>Padding Width (X)</label>
+              <div class="slider-row">
+                <input type="range" id="dsBtnPx" min="6" max="44" value="${d.buttonPaddingX !== '' && d.buttonPaddingX !== undefined ? Number(d.buttonPaddingX) : 16}" />
+                <span class="slider-val" id="dsBtnPxVal">${d.buttonPaddingX !== '' && d.buttonPaddingX !== undefined ? d.buttonPaddingX + 'px' : 'Auto'}</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Padding Height (Y)</label>
+              <div class="slider-row">
+                <input type="range" id="dsBtnPy" min="4" max="28" value="${d.buttonPaddingY !== '' && d.buttonPaddingY !== undefined ? Number(d.buttonPaddingY) : 10}" />
+                <span class="slider-val" id="dsBtnPyVal">${d.buttonPaddingY !== '' && d.buttonPaddingY !== undefined ? d.buttonPaddingY + 'px' : 'Auto'}</span>
+              </div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label>Button Text Size</label>
+              <div class="slider-row">
+                <input type="range" id="dsBtnFs" min="11" max="22" value="${d.buttonFontSize !== '' && d.buttonFontSize !== undefined ? Number(d.buttonFontSize) : 14}" />
+                <span class="slider-val" id="dsBtnFsVal">${d.buttonFontSize !== '' && d.buttonFontSize !== undefined ? d.buttonFontSize + 'px' : 'Auto'}</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Border Width</label>
+              <div class="slider-row">
+                <input type="range" id="dsBtnBw" min="0" max="5" value="${d.buttonBorderWidth !== '' && d.buttonBorderWidth !== undefined ? Number(d.buttonBorderWidth) : 1}" />
+                <span class="slider-val" id="dsBtnBwVal">${d.buttonBorderWidth !== '' && d.buttonBorderWidth !== undefined ? d.buttonBorderWidth + 'px' : 'Auto'}</span>
+              </div>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="dsBtnFw">Font Weight</label>
+              <select id="dsBtnFw">
+                <option value="" ${!d.buttonFontWeight ? 'selected' : ''}>Default</option>
+                <option value="500" ${String(d.buttonFontWeight) === '500' ? 'selected' : ''}>Medium (500)</option>
+                <option value="600" ${String(d.buttonFontWeight) === '600' ? 'selected' : ''}>SemiBold (600)</option>
+                <option value="700" ${String(d.buttonFontWeight) === '700' ? 'selected' : ''}>Bold (700)</option>
+                <option value="800" ${String(d.buttonFontWeight) === '800' ? 'selected' : ''}>ExtraBold (800)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="dsBtnTt">Text Case</label>
+              <select id="dsBtnTt">
+                <option value="none" ${(d.buttonTextTransform || 'none') === 'none' ? 'selected' : ''}>Normal</option>
+                <option value="uppercase" ${d.buttonTextTransform === 'uppercase' ? 'selected' : ''}>UPPERCASE</option>
+                <option value="capitalize" ${d.buttonTextTransform === 'capitalize' ? 'selected' : ''}>Capitalize</option>
+              </select>
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Global Button Shadow</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['default', 'Default'],
+                ['none', 'Flat'],
+                ['subtle', 'Soft'],
+                ['glow', 'Glow'],
+                ['hard', 'Hard Block']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.buttonShadow || 'default') === val ? 'is-active' : ''}" data-ds-btn-shadow="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Hover Animation Effect</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['default', 'Default'],
+                ['none', 'Static'],
+                ['lift', 'Lift Up'],
+                ['scale', 'Zoom'],
+                ['glow', 'Neon Glow'],
+                ['press', 'Press Down']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.buttonHoverEffect || 'default') === val ? 'is-active' : ''}" data-ds-btn-hover="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="inspector-section-head">Edit Any Individual Button (Shape / Size / Position)</div>
+          <div class="btn-directory-list">
+            ${btnEntries
+              .map(
+                ([id, blk]) => `
+                <button type="button" class="btn-dir-item" data-pick-btn="${escapeHtml(id)}">
+                  <span>${escapeHtml(BUTTON_Friendly[id] || blk.text || id)}</span>
+                  <span class="btn-dir-tag">Edit &rarr;</span>
+                </button>`
+              )
+              .join('')}
+          </div>
+        </div>`;
+    } else if (sub === 'positions') {
+      const hOrder = Array.isArray(d.headerActionsOrder)
+        ? d.headerActionsOrder
+        : ['rfq', 'whatsapp', 'status', 'login'];
+      const hHidden = new Set(Array.isArray(d.headerActionsHidden) ? d.headerActionsHidden : []);
+      bodyHtml = `
+        <div class="panel-card">
+          <div class="inspector-section-head">Header Top-Right Buttons Order &amp; Align</div>
+          <div class="field-group">
+            <label>Header Actions Alignment</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['left', 'Left'],
+                ['center', 'Center'],
+                ['right', 'Right']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.headerActionsAlign || 'right') === val ? 'is-active' : ''}" data-ds-hdr-align="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="order-list">
+            ${hOrder
+              .map((key, idx) => {
+                const isHidden = hHidden.has(key);
+                return `
+                  <div class="order-item ${isHidden ? 'is-hidden-item' : ''}">
+                    <span class="order-item-title">${escapeHtml(HEADER_LABELS[key] || key)}</span>
+                    <div class="order-item-actions">
+                      <button type="button" class="btn-icon-mini" data-hdr-move="${idx}:-1" ${idx === 0 ? 'disabled' : ''}>&uarr;</button>
+                      <button type="button" class="btn-icon-mini" data-hdr-move="${idx}:1" ${idx === hOrder.length - 1 ? 'disabled' : ''}>&darr;</button>
+                      <button type="button" class="btn-icon-mini ${isHidden ? 'is-off' : ''}" data-hdr-vis="${escapeHtml(key)}">${isHidden ? 'Show' : 'Hide'}</button>
+                    </div>
+                  </div>`;
+              })
+              .join('')}
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="inspector-section-head">Floating WhatsApp Corner Button</div>
+          <div class="field-group">
+            <label>Screen Position</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['bottom-right', 'Bottom-Right'],
+                ['bottom-left', 'Bottom-Left'],
+                ['top-right', 'Top-Right'],
+                ['top-left', 'Top-Left'],
+                ['hidden', 'Hide']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.floatingPosition || 'bottom-right') === val ? 'is-active' : ''}" data-ds-float-pos="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Floating Button Size</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['sm', 'Small'],
+                ['md', 'Medium'],
+                ['lg', 'Large'],
+                ['icon-only', 'Icon Only']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.floatingSize || 'md') === val ? 'is-active' : ''}" data-ds-float-size="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label>Edge Offset X</label>
+              <div class="slider-row">
+                <input type="range" id="dsFloatX" min="0" max="140" value="${Number(d.floatingOffsetX ?? 22)}" />
+                <span class="slider-val" id="dsFloatXVal">${Number(d.floatingOffsetX ?? 22)}px</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Edge Offset Y</label>
+              <div class="slider-row">
+                <input type="range" id="dsFloatY" min="0" max="220" value="${Number(d.floatingOffsetY ?? 22)}" />
+                <span class="slider-val" id="dsFloatYVal">${Number(d.floatingOffsetY ?? 22)}px</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="inspector-section-head">Hero Layout, Grids &amp; Page Width</div>
+          <div class="field-group">
+            <label>Hero Text &amp; Button Alignment</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['left', 'Left'],
+                ['center', 'Center'],
+                ['right', 'Right']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.heroAlignment || 'left') === val ? 'is-active' : ''}" data-ds-hero-align="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="field-group">
+            <label>Hero Category Sidebar Position (Desktop)</label>
+            <div class="pill-toggle-row">
+              ${[
+                ['left', 'Left Rail'],
+                ['right', 'Right Rail'],
+                ['hidden', 'Hide Sidebar']
+              ]
+                .map(
+                  ([val, lbl]) =>
+                    `<button type="button" class="pill-toggle ${(d.heroSidebarPosition || 'left') === val ? 'is-active' : ''}" data-ds-hero-sidebar="${val}">${lbl}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label for="dsCatCols">Category Columns</label>
+              <select id="dsCatCols">
+                <option value="auto" ${(d.categoriesCols || 'auto') === 'auto' ? 'selected' : ''}>Auto Bento</option>
+                <option value="2" ${String(d.categoriesCols) === '2' ? 'selected' : ''}>2 Columns</option>
+                <option value="3" ${String(d.categoriesCols) === '3' ? 'selected' : ''}>3 Columns</option>
+                <option value="4" ${String(d.categoriesCols) === '4' ? 'selected' : ''}>4 Columns</option>
+                <option value="5" ${String(d.categoriesCols) === '5' ? 'selected' : ''}>5 Columns</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="dsProdCols">Product Columns</label>
+              <select id="dsProdCols">
+                <option value="auto" ${(d.productsCols || 'auto') === 'auto' ? 'selected' : ''}>Auto (4 Cols)</option>
+                <option value="1" ${String(d.productsCols) === '1' ? 'selected' : ''}>1 Column</option>
+                <option value="2" ${String(d.productsCols) === '2' ? 'selected' : ''}>2 Columns</option>
+                <option value="3" ${String(d.productsCols) === '3' ? 'selected' : ''}>3 Columns</option>
+                <option value="4" ${String(d.productsCols) === '4' ? 'selected' : ''}>4 Columns</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field-group">
+              <label>Container Width</label>
+              <div class="slider-row">
+                <input type="range" id="dsContainerW" min="960" max="1680" step="20" value="${Number(d.containerMaxWidth) || 1320}" />
+                <span class="slider-val" id="dsContainerWVal">${Number(d.containerMaxWidth) || 1320}px</span>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Section Padding Y</label>
+              <div class="slider-row">
+                <input type="range" id="dsSecPadY" min="16" max="110" step="2" value="${d.sectionPaddingY !== '' && d.sectionPaddingY !== undefined ? Number(d.sectionPaddingY) : 56}" />
+                <span class="slider-val" id="dsSecPadYVal">${d.sectionPaddingY !== '' && d.sectionPaddingY !== undefined ? d.sectionPaddingY + 'px' : 'Auto'}</span>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    } else if (sub === 'sections') {
+      const sOrder = Array.isArray(d.sectionOrder)
+        ? d.sectionOrder
+        : ['hero', 'trust', 'categories', 'products', 'about', 'vision', 'inquiry-status', 'contact'];
+      const sHidden = new Set(Array.isArray(d.hiddenSections) ? d.hiddenSections : []);
+      bodyHtml = `
+        <div class="panel-card">
+          <div class="inspector-section-head">Reorder &amp; Toggle Website Sections</div>
+          <p style="font-size:0.75rem; color:var(--studio-muted); margin-bottom:10px; line-height:1.45;">
+            Move sections Up/Down or Show/Hide any section across your live homepage without losing data.
+          </p>
+          <div class="order-list">
+            ${sOrder
+              .map((key, idx) => {
+                const meta = SECTION_META[key] || { title: key, blockId: '', sel: '' };
+                const isHidden = sHidden.has(key);
+                return `
+                  <div class="order-item ${isHidden ? 'is-hidden-item' : ''}">
+                    <span class="order-item-title">${escapeHtml(meta.title)}</span>
+                    <div class="order-item-actions">
+                      <button type="button" class="btn-icon-mini" data-sec-move="${idx}:-1" ${idx === 0 ? 'disabled' : ''}>&uarr;</button>
+                      <button type="button" class="btn-icon-mini" data-sec-move="${idx}:1" ${idx === sOrder.length - 1 ? 'disabled' : ''}>&darr;</button>
+                      <button type="button" class="btn-icon-mini ${isHidden ? 'is-off' : ''}" data-sec-vis="${escapeHtml(key)}">${isHidden ? 'Show' : 'Hide'}</button>
+                      ${
+                        meta.blockId
+                          ? `<button type="button" class="btn-icon-mini" data-sec-edit="${escapeHtml(meta.blockId)}" data-sec-sel="${escapeHtml(meta.sel)}">Style</button>`
+                          : ''
+                      }
+                    </div>
+                  </div>`;
+              })
+              .join('')}
+          </div>
+          <button type="button" class="btn-mini" id="resetSectionOrderBtn" style="width:100%; justify-content:center; margin-top:10px;">
+            Restore Default Section Order
+          </button>
+        </div>`;
+    } else {
+      bodyHtml = `
+        <div class="panel-card">
+          <div class="inspector-section-head">Custom CSS Override (Pro Mode)</div>
+          <p style="font-size:0.75rem; color:var(--studio-muted); margin-bottom:8px; line-height:1.45;">
+            Write custom CSS rules applied live across your entire storefront.
+          </p>
+          <div class="field-group">
+            <textarea id="dsCustomCssBox" class="code-css-area" placeholder="/* Example:\n.hero-banner { min-height: 460px; }\n.btn-primary-orange { letter-spacing: 0.06em; }\n*/">${escapeHtml(d.customCss || '')}</textarea>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-mini" id="appendGlassCssBtn">+ Glass Cards</button>
+            <button type="button" class="btn-mini" id="clearCustomCssBtn">Clear CSS</button>
+          </div>
+        </div>`;
+    }
+
+    els.propertiesPanel.innerHTML = `
+      <div class="panel-header">
+        <div class="panel-eyebrow">Full Site Control</div>
+        <h2>Design A-to-Z Studio</h2>
+      </div>
+      <div class="design-subtabs" role="tablist">
+        ${[
+          ['presets', 'Theme'],
+          ['buttons', 'Buttons'],
+          ['positions', 'Position'],
+          ['sections', 'Sections'],
+          ['css', 'CSS']
+        ]
+          .map(
+            ([id, label]) =>
+              `<button type="button" class="design-subtab-btn ${sub === id ? 'is-active' : ''}" data-design-sub="${id}">${label}</button>`
+          )
+          .join('')}
+      </div>
+      ${bodyHtml}`;
+
+    // Wire Subtab navigation
+    els.propertiesPanel.querySelectorAll('[data-design-sub]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.activeDesignSubTab = btn.getAttribute('data-design-sub');
+        renderDesignPanel();
+      });
+    });
+
+    // Wire Presets & Theme Tab
+    if (sub === 'presets') {
+      els.propertiesPanel.querySelectorAll('[data-apply-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const p = DESIGN_PRESETS.find((x) => x.id === btn.getAttribute('data-apply-preset'));
+          if (!p) return;
+          Object.assign(d, deepClone(p.patch));
+          pushDraftToPreview();
+          renderDesignPanel();
+          showToast(`Applied "${p.name}" preset — Save Changes to publish`);
+        });
+      });
+      document.getElementById('resetFullDesignBtn').addEventListener('click', () => {
+        state.draftContent.design = getDefaultDesign();
+        pushDraftToPreview();
+        renderDesignPanel();
+        showToast('Reset design settings to original defaults');
+      });
+
+      const bindColor = (elId, key) => {
+        const el = document.getElementById(elId);
+        if (!el) return;
+        el.addEventListener('input', (e) => {
+          d.preset = 'custom';
+          d[key] = e.target.value;
+          pushDraftToPreview();
+        });
+      };
+      bindColor('dsPrimaryAccent', 'primaryAccent');
+      bindColor('dsPrimaryHover', 'primaryAccentHover');
+      bindColor('dsWaColor', 'whatsappColor');
+      bindColor('dsPageBg', 'pageBgColor');
+      bindColor('dsCardBg', 'cardBgColor');
+      bindColor('dsElevBg', 'elevatedBgColor');
+      bindColor('dsTextColor', 'textPrimaryColor');
+      bindColor('dsMutedColor', 'textMutedColor');
+
+      document.getElementById('dsFontFamily').addEventListener('change', (e) => {
+        d.fontFamily = e.target.value;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsBaseFs').addEventListener('input', (e) => {
+        d.baseFontSize = Number(e.target.value);
+        document.getElementById('dsBaseFsVal').textContent = `${d.baseFontSize}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsHeadWeight').addEventListener('change', (e) => {
+        d.headingWeight = e.target.value;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsCardRadius').addEventListener('input', (e) => {
+        d.cardRadius = Number(e.target.value);
+        document.getElementById('dsCardRadiusVal').textContent = `${d.cardRadius}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsInputRadius').addEventListener('input', (e) => {
+        d.inputRadius = Number(e.target.value);
+        document.getElementById('dsInputRadiusVal').textContent = `${d.inputRadius}px`;
+        pushDraftToPreview();
+      });
+    } else if (sub === 'buttons') {
+      els.propertiesPanel.querySelectorAll('[data-ds-btn-shape]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const val = b.getAttribute('data-ds-btn-shape');
+          d.buttonShape = val;
+          if (val === 'default') d.buttonRadius = '';
+          else if (val === 'square') d.buttonRadius = 0;
+          else if (val === 'sharp') d.buttonRadius = 4;
+          else if (val === 'rounded') d.buttonRadius = 10;
+          else if (val === 'soft') d.buttonRadius = 16;
+          else if (val === 'pill') d.buttonRadius = 9999;
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      document.getElementById('dsBtnRadius').addEventListener('input', (e) => {
+        d.buttonShape = 'custom';
+        d.buttonRadius = Number(e.target.value);
+        document.getElementById('dsBtnRadiusVal').textContent = `${d.buttonRadius}px`;
+        pushDraftToPreview();
+      });
+      els.propertiesPanel.querySelectorAll('[data-ds-btn-size]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const sz = b.getAttribute('data-ds-btn-size');
+          d.buttonSize = sz;
+          if (sz === 'default') {
+            d.buttonPaddingX = '';
+            d.buttonPaddingY = '';
+            d.buttonFontSize = '';
+          }
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      document.getElementById('dsBtnPx').addEventListener('input', (e) => {
+        d.buttonPaddingX = Number(e.target.value);
+        document.getElementById('dsBtnPxVal').textContent = `${d.buttonPaddingX}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsBtnPy').addEventListener('input', (e) => {
+        d.buttonPaddingY = Number(e.target.value);
+        document.getElementById('dsBtnPyVal').textContent = `${d.buttonPaddingY}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsBtnFs').addEventListener('input', (e) => {
+        d.buttonFontSize = Number(e.target.value);
+        document.getElementById('dsBtnFsVal').textContent = `${d.buttonFontSize}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsBtnBw').addEventListener('input', (e) => {
+        d.buttonBorderWidth = Number(e.target.value);
+        document.getElementById('dsBtnBwVal').textContent = `${d.buttonBorderWidth}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsBtnFw').addEventListener('change', (e) => {
+        d.buttonFontWeight = e.target.value;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsBtnTt').addEventListener('change', (e) => {
+        d.buttonTextTransform = e.target.value;
+        pushDraftToPreview();
+      });
+      els.propertiesPanel.querySelectorAll('[data-ds-btn-shadow]').forEach((b) => {
+        b.addEventListener('click', () => {
+          d.buttonShadow = b.getAttribute('data-ds-btn-shadow');
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-ds-btn-hover]').forEach((b) => {
+        b.addEventListener('click', () => {
+          d.buttonHoverEffect = b.getAttribute('data-ds-btn-hover');
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-pick-btn]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const id = b.getAttribute('data-pick-btn');
+          state.selectedTarget = { kind: 'block', id, label: BUTTON_Friendly[id] || id };
+          setActiveTab('inspector');
+          highlightInPreview(state.selectedTarget);
+          scrollPreviewTo(`[data-edit-id="${CSS.escape(id)}"]`);
+        });
+      });
+    } else if (sub === 'positions') {
+      els.propertiesPanel.querySelectorAll('[data-ds-hdr-align]').forEach((b) => {
+        b.addEventListener('click', () => {
+          d.headerActionsAlign = b.getAttribute('data-ds-hdr-align');
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-hdr-move]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const [idxStr, dirStr] = b.getAttribute('data-hdr-move').split(':');
+          const idx = Number(idxStr);
+          const dir = Number(dirStr);
+          const arr = Array.isArray(d.headerActionsOrder)
+            ? [...d.headerActionsOrder]
+            : ['rfq', 'whatsapp', 'status', 'login'];
+          const next = idx + dir;
+          if (next < 0 || next >= arr.length) return;
+          const tmp = arr[idx];
+          arr[idx] = arr[next];
+          arr[next] = tmp;
+          d.headerActionsOrder = arr;
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-hdr-vis]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const key = b.getAttribute('data-hdr-vis');
+          const set = new Set(Array.isArray(d.headerActionsHidden) ? d.headerActionsHidden : []);
+          if (set.has(key)) set.delete(key);
+          else set.add(key);
+          d.headerActionsHidden = Array.from(set);
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-ds-float-pos]').forEach((b) => {
+        b.addEventListener('click', () => {
+          d.floatingPosition = b.getAttribute('data-ds-float-pos');
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-ds-float-size]').forEach((b) => {
+        b.addEventListener('click', () => {
+          d.floatingSize = b.getAttribute('data-ds-float-size');
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      document.getElementById('dsFloatX').addEventListener('input', (e) => {
+        d.floatingOffsetX = Number(e.target.value);
+        document.getElementById('dsFloatXVal').textContent = `${d.floatingOffsetX}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsFloatY').addEventListener('input', (e) => {
+        d.floatingOffsetY = Number(e.target.value);
+        document.getElementById('dsFloatYVal').textContent = `${d.floatingOffsetY}px`;
+        pushDraftToPreview();
+      });
+      els.propertiesPanel.querySelectorAll('[data-ds-hero-align]').forEach((b) => {
+        b.addEventListener('click', () => {
+          d.heroAlignment = b.getAttribute('data-ds-hero-align');
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-ds-hero-sidebar]').forEach((b) => {
+        b.addEventListener('click', () => {
+          d.heroSidebarPosition = b.getAttribute('data-ds-hero-sidebar');
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      document.getElementById('dsCatCols').addEventListener('change', (e) => {
+        d.categoriesCols = e.target.value;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsProdCols').addEventListener('change', (e) => {
+        d.productsCols = e.target.value;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsContainerW').addEventListener('input', (e) => {
+        d.containerMaxWidth = Number(e.target.value);
+        document.getElementById('dsContainerWVal').textContent = `${d.containerMaxWidth}px`;
+        pushDraftToPreview();
+      });
+      document.getElementById('dsSecPadY').addEventListener('input', (e) => {
+        d.sectionPaddingY = Number(e.target.value);
+        document.getElementById('dsSecPadYVal').textContent = `${d.sectionPaddingY}px`;
+        pushDraftToPreview();
+      });
+    } else if (sub === 'sections') {
+      els.propertiesPanel.querySelectorAll('[data-sec-move]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const [idxStr, dirStr] = b.getAttribute('data-sec-move').split(':');
+          const idx = Number(idxStr);
+          const dir = Number(dirStr);
+          const arr = Array.isArray(d.sectionOrder)
+            ? [...d.sectionOrder]
+            : ['hero', 'trust', 'categories', 'products', 'about', 'vision', 'inquiry-status', 'contact'];
+          const next = idx + dir;
+          if (next < 0 || next >= arr.length) return;
+          const tmp = arr[idx];
+          arr[idx] = arr[next];
+          arr[next] = tmp;
+          d.sectionOrder = arr;
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-sec-vis]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const key = b.getAttribute('data-sec-vis');
+          const set = new Set(Array.isArray(d.hiddenSections) ? d.hiddenSections : []);
+          if (set.has(key)) set.delete(key);
+          else set.add(key);
+          d.hiddenSections = Array.from(set);
+          pushDraftToPreview();
+          renderDesignPanel();
+        });
+      });
+      els.propertiesPanel.querySelectorAll('[data-sec-edit]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const blockId = b.getAttribute('data-sec-edit');
+          const sel = b.getAttribute('data-sec-sel');
+          state.selectedTarget = { kind: 'block', id: blockId, label: blockId };
+          setActiveTab('inspector');
+          highlightInPreview(state.selectedTarget);
+          if (sel) scrollPreviewTo(sel);
+        });
+      });
+      document.getElementById('resetSectionOrderBtn').addEventListener('click', () => {
+        d.sectionOrder = ['hero', 'trust', 'categories', 'products', 'about', 'vision', 'inquiry-status', 'contact'];
+        d.hiddenSections = [];
+        pushDraftToPreview();
+        renderDesignPanel();
+      });
+    } else {
+      const box = document.getElementById('dsCustomCssBox');
+      box.addEventListener('input', (e) => {
+        d.customCss = e.target.value;
+        pushDraftToPreview();
+      });
+      document.getElementById('appendGlassCssBtn').addEventListener('click', () => {
+        const snippet = `\n/* Glassmorphic Card Accent */\n.product-card, .category-card {\n  backdrop-filter: blur(12px);\n  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);\n}\n`;
+        d.customCss = `${d.customCss || ''}${snippet}`;
+        box.value = d.customCss;
+        pushDraftToPreview();
+      });
+      document.getElementById('clearCustomCssBtn').addEventListener('click', () => {
+        d.customCss = '';
+        box.value = '';
+        pushDraftToPreview();
+      });
+    }
   }
 
   function renderInlineProductInspector(productId) {
@@ -1939,6 +3585,7 @@
             throw new Error('Invalid site-content.json schema');
           }
           parsed.blocks = { ...DEFAULT_CONTENT.blocks, ...(parsed.blocks || {}) };
+          parsed.design = { ...(DEFAULT_CONTENT.design || {}), ...(parsed.design || {}) };
           state.draftContent = parsed;
           pushDraftToPreview();
           renderCompanyPanel();

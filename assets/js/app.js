@@ -180,6 +180,20 @@
     return state.content.blocks || {};
   }
 
+  function getDesign() {
+    return {
+      ...(DEFAULT_CONTENT.design || {}),
+      ...((state.content && state.content.design) || {})
+    };
+  }
+
+  function normalizeContentData(data) {
+    if (!data || !data.company || !data.blocks) return data;
+    data.blocks = { ...DEFAULT_CONTENT.blocks, ...data.blocks };
+    data.design = { ...(DEFAULT_CONTENT.design || {}), ...(data.design || {}) };
+    return data;
+  }
+
   const IMAGE_FALLBACK_SRC =
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 300'%3E%3Crect width='400' height='300' fill='%23f1f5f9'/%3E%3Crect x='145' y='95' width='110' height='80' rx='10' fill='none' stroke='%2394a3b8' stroke-width='4'/%3E%3Ccircle cx='175' cy='125' r='8' fill='%23cbd5e1'/%3E%3Cpath d='M155 162l28-24 22 18 18-14 22 20' fill='none' stroke='%2394a3b8' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ctext x='200' y='210' text-anchor='middle' font-family='sans-serif' font-size='14' font-weight='600' fill='%2364748b'%3EIndustrial Equipment%3C/text%3E%3C/svg%3E";
 
@@ -669,8 +683,7 @@
       if (!raw) return null;
       const data = JSON.parse(raw);
       if (data && data.company && data.blocks && Array.isArray(data.categories) && Array.isArray(data.products)) {
-        data.blocks = { ...DEFAULT_CONTENT.blocks, ...data.blocks };
-        return data;
+        return normalizeContentData(data);
       }
       return null;
     } catch {
@@ -706,7 +719,7 @@
         const prefetched = await window.__VG_CONTENT_PREFETCH;
         window.__VG_CONTENT_PREFETCH = null;
         if (prefetched && prefetched.company && prefetched.blocks && prefetched.categories && prefetched.products) {
-          prefetched.blocks = { ...DEFAULT_CONTENT.blocks, ...prefetched.blocks };
+          normalizeContentData(prefetched);
           state.content = prefetched;
           writeCachedSiteContent(prefetched);
           return true;
@@ -722,7 +735,7 @@
         if (!resp.ok) continue;
         const data = await resp.json();
         if (data && data.company && data.blocks && data.categories && data.products) {
-          data.blocks = { ...DEFAULT_CONTENT.blocks, ...data.blocks };
+          normalizeContentData(data);
           state.content = data;
           writeCachedSiteContent(data);
           return true;
@@ -860,16 +873,388 @@
     });
   }
 
+  function computeHexLuminance(hex) {
+    const clean = String(hex || '').replace('#', '').trim();
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return 0.05;
+    const r = parseInt(clean.slice(0, 2), 16) / 255;
+    const g = parseInt(clean.slice(2, 4), 16) / 255;
+    const b = parseInt(clean.slice(4, 6), 16) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function applyDesignSettings() {
+    const d = getDesign();
+    const rootStyle = document.documentElement.style;
+    const body = document.body;
+
+    // 1. Colors & Light/Dark Polarity
+    const setOrClearVar = (name, val) => {
+      if (val !== '' && val !== null && val !== undefined) {
+        rootStyle.setProperty(name, String(val));
+      } else {
+        rootStyle.removeProperty(name);
+      }
+    };
+
+    const isDefaultPalette =
+      d.primaryAccent === '#ea580c' &&
+      d.pageBgColor === '#060b14' &&
+      d.cardBgColor === '#10192b';
+
+    if (!isDefaultPalette) {
+      setOrClearVar('--orange-500', d.primaryAccent);
+      setOrClearVar('--orange-600', d.primaryAccentHover || d.primaryAccent);
+      setOrClearVar('--orange-400', d.primaryAccentHover || d.primaryAccent);
+      setOrClearVar('--wa-green', d.whatsappColor);
+      setOrClearVar('--bg-page', d.pageBgColor);
+      setOrClearVar('--bg-card', d.cardBgColor);
+      setOrClearVar('--bg-elevated', d.elevatedBgColor);
+      setOrClearVar('--text-primary', d.textPrimaryColor);
+      setOrClearVar('--text-muted', d.textMutedColor);
+      if (d.borderColor && d.borderColor !== '#243247') {
+        setOrClearVar('--border-light', d.borderColor);
+        setOrClearVar('--border-mid', d.borderColor);
+      } else {
+        rootStyle.removeProperty('--border-light');
+        rootStyle.removeProperty('--border-mid');
+      }
+    } else {
+      [
+        '--orange-500',
+        '--orange-600',
+        '--orange-400',
+        '--wa-green',
+        '--bg-page',
+        '--bg-card',
+        '--bg-elevated',
+        '--text-primary',
+        '--text-muted',
+        '--border-light',
+        '--border-mid'
+      ].forEach((v) => rootStyle.removeProperty(v));
+      if (d.whatsappColor && d.whatsappColor !== '#16a34a') {
+        setOrClearVar('--wa-green', d.whatsappColor);
+      }
+    }
+
+    const lum = computeHexLuminance(d.pageBgColor);
+    body.classList.toggle('vg-light-theme', lum > 0.55);
+    if (lum > 0.55) {
+      setOrClearVar('--white', d.textPrimaryColor || '#0f172a');
+      setOrClearVar('--text-secondary', d.textMutedColor || '#334155');
+      setOrClearVar('--bg-subtle', d.elevatedBgColor || '#e2e8f0');
+      setOrClearVar('--bg-card-hover', d.elevatedBgColor || '#f1f5f9');
+    } else {
+      ['--white', '--text-secondary', '--bg-subtle', '--bg-card-hover'].forEach((v) =>
+        rootStyle.removeProperty(v)
+      );
+    }
+
+    // 2. Typography & Container
+    setOrClearVar('--font-sans', d.fontFamily);
+    if (d.baseFontSize && Number(d.baseFontSize) !== 15) {
+      setOrClearVar('--vg-base-fs', `${Number(d.baseFontSize)}px`);
+      body.classList.add('vg-has-base-font');
+    } else {
+      rootStyle.removeProperty('--vg-base-fs');
+      body.classList.remove('vg-has-base-font');
+    }
+
+    if (d.headingWeight && String(d.headingWeight) !== '800') {
+      setOrClearVar('--vg-heading-weight', String(d.headingWeight));
+      body.classList.add('vg-has-heading-weight');
+    } else {
+      rootStyle.removeProperty('--vg-heading-weight');
+      body.classList.remove('vg-has-heading-weight');
+    }
+
+    if (d.containerMaxWidth && Number(d.containerMaxWidth) !== 1320) {
+      setOrClearVar('--container-max', `${Number(d.containerMaxWidth)}px`);
+    } else {
+      rootStyle.removeProperty('--container-max');
+    }
+
+    // 3. Global Button Shape, Size, Padding, Border, Shadow, Hover
+    const shapeRadii = {
+      square: '0px',
+      sharp: '4px',
+      rounded: '10px',
+      soft: '16px',
+      pill: '9999px'
+    };
+    const hasCustomRadius = d.buttonRadius !== '' && d.buttonRadius !== null && d.buttonRadius !== undefined;
+    if ((d.buttonShape && d.buttonShape !== 'default') || hasCustomRadius) {
+      const rVal =
+        d.buttonShape === 'custom' || (d.buttonShape === 'default' && hasCustomRadius)
+          ? `${Number(d.buttonRadius) || 0}px`
+          : shapeRadii[d.buttonShape] || `${Number(d.buttonRadius) || 10}px`;
+      setOrClearVar('--vg-btn-radius', rVal);
+      body.classList.add('vg-has-btn-radius');
+    } else {
+      rootStyle.removeProperty('--vg-btn-radius');
+      body.classList.remove('vg-has-btn-radius');
+    }
+
+    const sizePresets = {
+      xs: { px: 10, py: 6, fs: 12 },
+      sm: { px: 14, py: 8, fs: 13 },
+      md: { px: 18, py: 11, fs: 14 },
+      lg: { px: 24, py: 14, fs: 15.5 },
+      xl: { px: 30, py: 17, fs: 17 }
+    };
+    const sizeSpec = sizePresets[d.buttonSize] || null;
+    const hasCustomPx = d.buttonPaddingX !== '' && d.buttonPaddingX !== null && d.buttonPaddingX !== undefined;
+    const hasCustomPy = d.buttonPaddingY !== '' && d.buttonPaddingY !== null && d.buttonPaddingY !== undefined;
+    if (sizeSpec || hasCustomPx || hasCustomPy) {
+      const px = hasCustomPx ? Number(d.buttonPaddingX) : sizeSpec ? sizeSpec.px : 16;
+      const py = hasCustomPy ? Number(d.buttonPaddingY) : sizeSpec ? sizeSpec.py : 10;
+      setOrClearVar('--vg-btn-px', `${px}px`);
+      setOrClearVar('--vg-btn-py', `${py}px`);
+      body.classList.add('vg-has-btn-padding');
+    } else {
+      rootStyle.removeProperty('--vg-btn-px');
+      rootStyle.removeProperty('--vg-btn-py');
+      body.classList.remove('vg-has-btn-padding');
+    }
+
+    const hasCustomBtnFs = d.buttonFontSize !== '' && d.buttonFontSize !== null && d.buttonFontSize !== undefined;
+    if (sizeSpec || hasCustomBtnFs) {
+      const fs = hasCustomBtnFs ? Number(d.buttonFontSize) : sizeSpec.fs;
+      setOrClearVar('--vg-btn-fs', `${fs}px`);
+      body.classList.add('vg-has-btn-font');
+    } else {
+      rootStyle.removeProperty('--vg-btn-fs');
+      body.classList.remove('vg-has-btn-font');
+    }
+
+    if (d.buttonFontWeight && d.buttonFontWeight !== '') {
+      setOrClearVar('--vg-btn-fw', String(d.buttonFontWeight));
+      body.classList.add('vg-has-btn-weight');
+    } else {
+      rootStyle.removeProperty('--vg-btn-fw');
+      body.classList.remove('vg-has-btn-weight');
+    }
+
+    if (d.buttonTextTransform && d.buttonTextTransform !== 'none') {
+      setOrClearVar('--vg-btn-tt', d.buttonTextTransform);
+      body.classList.add('vg-has-btn-transform');
+    } else {
+      rootStyle.removeProperty('--vg-btn-tt');
+      body.classList.remove('vg-has-btn-transform');
+    }
+
+    if (d.buttonLetterSpacing && Number(d.buttonLetterSpacing) !== 0) {
+      setOrClearVar('--vg-btn-ls', `${Number(d.buttonLetterSpacing)}em`);
+      body.classList.add('vg-has-btn-tracking');
+    } else {
+      rootStyle.removeProperty('--vg-btn-ls');
+      body.classList.remove('vg-has-btn-tracking');
+    }
+
+    if (d.buttonBorderWidth !== '' && d.buttonBorderWidth !== null && d.buttonBorderWidth !== undefined) {
+      setOrClearVar('--vg-btn-bw', `${Number(d.buttonBorderWidth)}px`);
+      body.classList.add('vg-has-btn-border');
+    } else {
+      rootStyle.removeProperty('--vg-btn-bw');
+      body.classList.remove('vg-has-btn-border');
+    }
+
+    const shadowPresets = {
+      none: 'none',
+      subtle: '0 4px 14px rgba(2, 6, 14, 0.42)',
+      glow: '0 6px 22px rgba(249, 115, 22, 0.36)',
+      hard: '4px 4px 0 rgba(249, 115, 22, 0.85)'
+    };
+    if (d.buttonShadow && d.buttonShadow !== 'default' && shadowPresets[d.buttonShadow]) {
+      setOrClearVar('--vg-btn-shadow', shadowPresets[d.buttonShadow]);
+      body.classList.add('vg-has-btn-shadow');
+    } else {
+      rootStyle.removeProperty('--vg-btn-shadow');
+      body.classList.remove('vg-has-btn-shadow');
+    }
+
+    ['none', 'lift', 'scale', 'glow', 'press'].forEach((eff) =>
+      body.classList.remove(`vg-btn-hover-${eff}`)
+    );
+    if (d.buttonHoverEffect && d.buttonHoverEffect !== 'default') {
+      body.classList.add(`vg-btn-hover-${d.buttonHoverEffect}`);
+    }
+
+    // 4. Cards, Inputs, Section Padding
+    if (d.cardRadius !== '' && d.cardRadius !== null && d.cardRadius !== undefined) {
+      setOrClearVar('--vg-card-radius', `${Number(d.cardRadius)}px`);
+      body.classList.add('vg-has-card-radius');
+    } else {
+      rootStyle.removeProperty('--vg-card-radius');
+      body.classList.remove('vg-has-card-radius');
+    }
+
+    if (d.inputRadius !== '' && d.inputRadius !== null && d.inputRadius !== undefined) {
+      setOrClearVar('--vg-input-radius', `${Number(d.inputRadius)}px`);
+      body.classList.add('vg-has-input-radius');
+    } else {
+      rootStyle.removeProperty('--vg-input-radius');
+      body.classList.remove('vg-has-input-radius');
+    }
+
+    if (d.sectionPaddingY !== '' && d.sectionPaddingY !== null && d.sectionPaddingY !== undefined) {
+      setOrClearVar('--vg-section-py', `${Number(d.sectionPaddingY)}px`);
+      body.classList.add('vg-has-section-py');
+    } else {
+      rootStyle.removeProperty('--vg-section-py');
+      body.classList.remove('vg-has-section-py');
+    }
+
+    // 5. Hero Alignment & Sidebar Placement
+    const heroBanner = document.querySelector('.hero-banner');
+    if (heroBanner) {
+      heroBanner.classList.remove('vg-hero-align-center', 'vg-hero-align-right');
+      if (d.heroAlignment === 'center' || d.heroAlignment === 'right') {
+        heroBanner.classList.add(`vg-hero-align-${d.heroAlignment}`);
+      }
+    }
+    const heroGrid = document.querySelector('.hero-grid');
+    if (heroGrid) {
+      heroGrid.classList.remove('vg-hero-sidebar-right', 'vg-hero-sidebar-hidden');
+      if (d.heroSidebarPosition === 'right') heroGrid.classList.add('vg-hero-sidebar-right');
+      else if (d.heroSidebarPosition === 'hidden') heroGrid.classList.add('vg-hero-sidebar-hidden');
+    }
+
+    // 6. Categories & Products Grid Columns
+    if (els.categoriesGrid) {
+      ['vg-cols-2', 'vg-cols-3', 'vg-cols-4', 'vg-cols-5'].forEach((c) =>
+        els.categoriesGrid.classList.remove(c)
+      );
+      if (d.categoriesCols && d.categoriesCols !== 'auto') {
+        els.categoriesGrid.classList.add(`vg-cols-${d.categoriesCols}`);
+      }
+    }
+    if (els.productsGrid) {
+      ['vg-cols-1', 'vg-cols-2', 'vg-cols-3', 'vg-cols-4'].forEach((c) =>
+        els.productsGrid.classList.remove(c)
+      );
+      if (d.productsCols && d.productsCols !== 'auto') {
+        els.productsGrid.classList.add(`vg-cols-${d.productsCols}`);
+      }
+    }
+
+    // 7. Header Actions Alignment, Order & Visibility
+    const headerActions = document.querySelector('.header-actions');
+    if (headerActions) {
+      headerActions.classList.remove('vg-header-align-left', 'vg-header-align-center', 'vg-header-align-right');
+      if (d.headerActionsAlign) {
+        headerActions.classList.add(`vg-header-align-${d.headerActionsAlign}`);
+      }
+    }
+    const actionOrder = Array.isArray(d.headerActionsOrder)
+      ? d.headerActionsOrder
+      : ['rfq', 'whatsapp', 'status', 'login'];
+    const hiddenActions = new Set(Array.isArray(d.headerActionsHidden) ? d.headerActionsHidden : []);
+    document.querySelectorAll('[data-header-action]').forEach((btn) => {
+      const key = btn.getAttribute('data-header-action');
+      const idx = actionOrder.indexOf(key);
+      btn.style.order = idx !== -1 ? String(idx) : '99';
+      btn.classList.toggle('vg-layout-hidden', hiddenActions.has(key));
+    });
+
+    // 8. Floating WhatsApp Button Position, Offsets & Size
+    if (els.floatingWhatsappBtn) {
+      const fBtn = els.floatingWhatsappBtn;
+      [
+        'vg-float-bottom-right',
+        'vg-float-bottom-left',
+        'vg-float-top-right',
+        'vg-float-top-left',
+        'vg-float-hidden',
+        'vg-float-sm',
+        'vg-float-lg',
+        'vg-float-icon-only'
+      ].forEach((cls) => fBtn.classList.remove(cls));
+
+      const fPos = d.floatingPosition || 'bottom-right';
+      fBtn.classList.add(`vg-float-${fPos}`);
+      if (d.floatingSize && d.floatingSize !== 'md') {
+        fBtn.classList.add(`vg-float-${d.floatingSize}`);
+      }
+      fBtn.style.setProperty('--vg-float-x', `${Number(d.floatingOffsetX ?? 22)}px`);
+      fBtn.style.setProperty('--vg-float-y', `${Number(d.floatingOffsetY ?? 22)}px`);
+    }
+
+    // 9. Page Sections Reordering & Visibility
+    const secOrder = Array.isArray(d.sectionOrder)
+      ? d.sectionOrder
+      : ['hero', 'trust', 'categories', 'products', 'about', 'vision', 'inquiry-status', 'contact'];
+    const hiddenSecs = new Set(Array.isArray(d.hiddenSections) ? d.hiddenSections : []);
+    document.querySelectorAll('main > section[data-section-key]').forEach((sec) => {
+      const sKey = sec.getAttribute('data-section-key');
+      const idx = secOrder.indexOf(sKey);
+      sec.style.order = idx !== -1 ? String(idx) : '99';
+      sec.classList.toggle('vg-layout-hidden', hiddenSecs.has(sKey));
+    });
+
+    // 10. Custom Raw CSS Injection
+    const styleEl = document.getElementById('vgCustomUserCss');
+    if (styleEl) {
+      styleEl.textContent = String(d.customCss || '');
+    }
+  }
+
   function applyBlocks() {
     const blocks = getBlocks();
     const generalUrl = buildWhatsAppUrl(
       `Hello ${getCompany().name || 'Sales'} Desk, I would like to request a B2B quotation.`
     );
+    const btnShapes = {
+      square: '0px',
+      sharp: '4px',
+      rounded: '10px',
+      soft: '16px',
+      pill: '9999px'
+    };
+    const btnSizes = {
+      xs: '6px 12px',
+      sm: '8px 15px',
+      md: '11px 20px',
+      lg: '14px 26px',
+      xl: '17px 32px'
+    };
+    const btnShadows = {
+      none: 'none',
+      subtle: '0 4px 14px rgba(2, 6, 14, 0.42)',
+      glow: '0 0 22px rgba(249, 115, 22, 0.45)',
+      hard: '4px 4px 0 rgba(249, 115, 22, 0.85)'
+    };
 
     document.querySelectorAll('[data-edit-id]').forEach((el) => {
       const id = el.getAttribute('data-edit-id');
       const block = blocks[id];
       if (!block) return;
+
+      // Common Per-Element Visibility & Offset Positioning
+      el.classList.toggle('vg-hidden-block', Boolean(block.hidden));
+      const ox = Number(block.offsetX) || 0;
+      const oy = Number(block.offsetY) || 0;
+      if (ox !== 0 || oy !== 0) {
+        el.classList.add('vg-has-offset');
+        el.style.setProperty('--vg-tx', `${ox}px`);
+        el.style.setProperty('--vg-ty', `${oy}px`);
+      } else {
+        el.classList.remove('vg-has-offset');
+        el.style.removeProperty('--vg-tx');
+        el.style.removeProperty('--vg-ty');
+      }
+
+      if (block.zIndex !== '' && block.zIndex !== null && block.zIndex !== undefined) {
+        el.style.zIndex = String(block.zIndex);
+      } else {
+        el.style.zIndex = '';
+      }
+
+      if (block.opacity !== '' && block.opacity !== null && block.opacity !== undefined) {
+        el.style.opacity = String(block.opacity);
+      } else {
+        el.style.opacity = '';
+      }
 
       if (block.type === 'text') {
         if (typeof block.text === 'string') el.textContent = block.text;
@@ -878,25 +1263,172 @@
         el.style.fontSize = block.fontSize ? `${block.fontSize}px` : '';
         el.style.fontWeight = block.fontWeight || '';
         el.style.textAlign = block.textAlign || '';
+        el.style.letterSpacing =
+          block.letterSpacing !== '' && block.letterSpacing !== undefined
+            ? `${block.letterSpacing}em`
+            : '';
+        el.style.textTransform = block.textTransform || '';
+        el.style.borderRadius =
+          block.borderRadius !== '' && block.borderRadius !== undefined
+            ? `${block.borderRadius}px`
+            : '';
+        el.style.padding = block.padding ? String(block.padding) : '';
       } else if (block.type === 'button') {
-        if (typeof block.text === 'string') el.textContent = block.text;
-        if (block.href === 'whatsapp://general') {
-          el.setAttribute('href', generalUrl);
-        } else if (block.href) {
-          el.setAttribute('href', block.href);
+        const labelSpan = el.querySelector('[data-btn-label]');
+        if (typeof block.text === 'string' && block.text.length > 0) {
+          if (labelSpan) {
+            if (!(el.id === 'openLoginDrawerBtn' && loadBuyerProfile())) {
+              labelSpan.textContent = block.text;
+            }
+          } else {
+            el.textContent = block.text;
+          }
         }
+        if (el.tagName === 'A') {
+          if (block.href === 'whatsapp://general') {
+            el.setAttribute('href', generalUrl);
+          } else if (block.href) {
+            el.setAttribute('href', block.href);
+          }
+        }
+
+        // Colors & Optional Linear Gradient
         el.style.color = block.color || '';
-        el.style.backgroundColor = block.bgColor || '';
+        if (block.bgColor && block.bgGradientEnd) {
+          el.style.background = `linear-gradient(135deg, ${block.bgColor}, ${block.bgGradientEnd})`;
+        } else if (block.bgColor) {
+          el.style.background = block.bgColor;
+        } else {
+          el.style.background = '';
+        }
+
+        // Shape & Border Radius
+        if (block.shape === 'custom' && block.borderRadius !== '' && block.borderRadius !== undefined) {
+          el.style.borderRadius = `${block.borderRadius}px`;
+        } else if (block.shape && btnShapes[block.shape]) {
+          el.style.borderRadius = btnShapes[block.shape];
+        } else if (block.borderRadius !== '' && block.borderRadius !== undefined) {
+          el.style.borderRadius = `${block.borderRadius}px`;
+        } else {
+          el.style.borderRadius = '';
+        }
+
+        // Size & Padding
+        const hasPx = block.paddingX !== '' && block.paddingX !== undefined && block.paddingX !== null;
+        const hasPy = block.paddingY !== '' && block.paddingY !== undefined && block.paddingY !== null;
+        if (hasPx || hasPy) {
+          el.style.padding = `${hasPy ? Number(block.paddingY) : 10}px ${hasPx ? Number(block.paddingX) : 18}px`;
+        } else if (block.sizePreset && btnSizes[block.sizePreset]) {
+          el.style.padding = btnSizes[block.sizePreset];
+        } else {
+          el.style.padding = '';
+        }
+
+        // Width & Align
+        if (block.widthMode === 'full') {
+          el.style.width = '100%';
+          el.style.justifyContent = 'center';
+        } else if (block.widthMode === 'custom' && block.customWidth) {
+          el.style.width = `${Number(block.customWidth)}px`;
+          el.style.justifyContent = 'center';
+        } else if (block.widthMode === 'auto') {
+          el.style.width = 'auto';
+          el.style.justifyContent = '';
+        } else {
+          el.style.width = '';
+          el.style.justifyContent = '';
+        }
+
+        if (block.alignSelf === 'left') {
+          el.style.alignSelf = 'flex-start';
+          el.style.marginRight = 'auto';
+          el.style.marginLeft = '0';
+        } else if (block.alignSelf === 'center') {
+          el.style.alignSelf = 'center';
+          el.style.marginLeft = 'auto';
+          el.style.marginRight = 'auto';
+        } else if (block.alignSelf === 'right') {
+          el.style.alignSelf = 'flex-end';
+          el.style.marginLeft = 'auto';
+          el.style.marginRight = '0';
+        } else {
+          el.style.alignSelf = '';
+          el.style.marginLeft = '';
+          el.style.marginRight = '';
+        }
+
+        // Order inside flex container (for non-header buttons, or when explicitly set)
+        if (!el.hasAttribute('data-header-action')) {
+          el.style.order =
+            block.order !== '' && block.order !== null && block.order !== undefined
+              ? String(block.order)
+              : '';
+        }
+
+        // Typography
         el.style.fontSize = block.fontSize ? `${block.fontSize}px` : '';
         el.style.fontWeight = block.fontWeight || '';
+        el.style.letterSpacing =
+          block.letterSpacing !== '' && block.letterSpacing !== undefined
+            ? `${block.letterSpacing}em`
+            : '';
+        el.style.textTransform = block.textTransform || '';
+
+        // Border & Shadow
+        if (
+          (block.borderWidth !== '' && block.borderWidth !== undefined && block.borderWidth !== null) ||
+          block.borderColor
+        ) {
+          const bw =
+            block.borderWidth !== '' && block.borderWidth !== undefined && block.borderWidth !== null
+              ? Number(block.borderWidth)
+              : 1;
+          el.style.border = `${bw}px solid ${block.borderColor || 'rgba(255,255,255,0.28)'}`;
+        } else {
+          el.style.border = '';
+        }
+        el.style.boxShadow =
+          block.shadow && btnShadows[block.shadow] ? btnShadows[block.shadow] : '';
+
+        // Per-Button Fixed Corner Floating Placement
+        if (block.positionMode === 'fixed') {
+          el.classList.add('vg-btn-fixed');
+          const corner = block.fixedCorner || 'bottom-right';
+          const fx = block.fixedOffsetX !== '' && block.fixedOffsetX !== undefined ? Number(block.fixedOffsetX) : 22;
+          const fy = block.fixedOffsetY !== '' && block.fixedOffsetY !== undefined ? Number(block.fixedOffsetY) : 22;
+          el.style.top = corner.startsWith('top') ? `${fy}px` : 'auto';
+          el.style.bottom = corner.startsWith('bottom') ? `${fy}px` : 'auto';
+          el.style.left = corner.endsWith('left') ? `${fx}px` : 'auto';
+          el.style.right = corner.endsWith('right') ? `${fx}px` : 'auto';
+        } else {
+          el.classList.remove('vg-btn-fixed');
+          el.style.top = '';
+          el.style.bottom = '';
+          el.style.left = '';
+          el.style.right = '';
+        }
       } else if (block.type === 'image') {
         if (block.src) el.setAttribute('src', block.src);
         if (typeof block.alt === 'string') el.setAttribute('alt', block.alt);
         el.style.objectPosition = block.objectPosition || '50% 50%';
         el.style.objectFit = block.objectFit || 'cover';
+        el.style.borderRadius =
+          block.borderRadius !== '' && block.borderRadius !== undefined
+            ? `${block.borderRadius}px`
+            : '';
       } else if (block.type === 'section') {
-        el.style.background = block.bgColor ? block.bgColor : '';
+        if (block.bgColor && block.bgGradientEnd) {
+          el.style.background = `linear-gradient(180deg, ${block.bgColor}, ${block.bgGradientEnd})`;
+        } else if (block.bgColor) {
+          el.style.background = block.bgColor;
+        } else {
+          el.style.background = '';
+        }
         el.style.color = block.color ? block.color : '';
+        el.style.paddingBlock =
+          block.paddingY !== '' && block.paddingY !== undefined && block.paddingY !== null
+            ? `${Number(block.paddingY)}px`
+            : '';
       }
     });
   }
@@ -905,6 +1437,7 @@
     if (state.activeCategory !== 'all' && !getCategories().some((c) => c.id === state.activeCategory)) {
       state.activeCategory = 'all';
     }
+    applyDesignSettings();
     applyCompanySettings();
     applyBlocks();
     renderCategoryMenus();
@@ -2394,7 +2927,7 @@
       if (!msg || !msg.type) return;
 
       if (msg.type === 'VG_EDITOR_APPLY_CONTENT' && msg.content) {
-        state.content = msg.content;
+        state.content = normalizeContentData(msg.content);
         hydrateAll();
       } else if (msg.type === 'VG_EDITOR_HIGHLIGHT') {
         state.selectedEditorTarget = msg.target || null;

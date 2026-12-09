@@ -3253,3 +3253,281 @@ body.is-editor-preview .vg-editor-selected {
   }
 }
 
+/* ==========================================================================
+   A-to-Z Design Studio: Global Tokens, Button Shapes, Positioning & Presets
+   ========================================================================== */
+main {
+  display: flex;
+  flex-direction: column;
+}
+
+.header-actions {
+  flex-wrap: wrap;
+}
+
+/* Global Button Styling Controlled by Admin Design Studio */
+body.vg-has-btn-radius :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  border-radius: var(--vg-btn-radius);
+}
+
+body.vg-has-btn-padding :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  padding: var(--vg-btn-py) var(--vg-btn-px);
+}
+
+body.vg-has-btn-font :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  font-size: var(--vg-btn-fs);
+}
+
+body.vg-has-btn-weight :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  font-weight: var(--vg-btn-fw);
+}
+
+body.vg-has-btn-transform :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  text-transform: var(--vg-btn-tt);
+}
+
+body.vg-has-btn-tracking :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  letter-spacing: var(--vg-btn-ls);
+}
+
+body.vg-has-btn-border :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  border-width: var(--vg-btn-bw);
+  border-style: solid;
+}
+
+body.vg-has-btn-shadow :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn, .search-submit-btn, .btn-drawer-outline) {
+  box-shadow: var(--vg-btn-shadow);
+}
+
+/* Global & Offset-Aware Button Hover Animations */
+.vg-has-offset {
+  position: relative;
+  transform: translate(var(--vg-tx, 0px), var(--vg-ty, 0px));
+}
+
+.vg-btn-fixed {
+  position: fixed !important;
+  z-index: 1540;
+}
+
+.vg-hidden-block,
+.vg-layout-hidden {
+  display: none !important;
+}
+
+body.vg-btn-hover-none :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn):hover {
+  transform: translate(var(--vg-tx, 0px), var(--vg-ty, 0px));
+}
+
+body.vg-btn-hover-lift :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn):hover {
+  transform: translate(var(--vg-tx, 0px), calc(var(--vg-ty, 0px) - 3px));
+}
+
+body.vg-btn-hover-scale :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn):hover {
+  transform: translate(var(--vg-tx, 0px), var(--vg-ty, 0px)) scale(1.04);
+}
+
+body.vg-btn-hover-glow :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn):hover {
+  transform: translate(var(--vg-tx, 0px), calc(var(--vg-ty, 0px) - 2px));
+  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.25), 0 12px 28px rgba(249, 115, 22, 0.35);
+}
+
+body.vg-btn-hover-press :is(.btn-primary-orange, .btn-whatsapp-hero, .btn-wa-card, .btn-card-outline, .btn-outline-secondary, .btn-whatsapp-header, .btn-status-header, .btn-login-header, .rfq-trigger-btn, .floating-wa-btn):active {
+  transform: translate(var(--vg-tx, 0px), calc(var(--vg-ty, 0px) + 2px)) scale(0.97);
+}
+
+/* Global Cards, Inputs, Sections, Typography */
+body.vg-has-card-radius :is(.category-card, .product-card, .contact-info-card, .contact-form-card, .trust-card, .hero-sidebar, .hero-banner, .vision-card, .about-image-frame, .status-tracker-shell, .drawer-session-card, .status-card) {
+  border-radius: var(--vg-card-radius);
+}
+
+body.vg-has-input-radius :is(.form-control, .header-search-form, .sort-select, .filter-pill, .inquiry-drawer, .login-drawer) {
+  border-radius: var(--vg-input-radius);
+}
+
+body.vg-has-section-py :is(.section-block, .vision-section) {
+  padding-block: var(--vg-section-py);
+}
+
+body.vg-has-heading-weight :is(.hero-title, .section-title, .vision-card h3, .product-title, .cat-card-title) {
+  font-weight: var(--vg-heading-weight);
+}
+
+body.vg-has-base-font {
+  font-size: var(--vg-base-fs);
+}
+
+/* Hero Alignment & Sidebar Positioning */
+.hero-banner.vg-hero-align-center {
+  justify-content: center;
+}
+.hero-banner.vg-hero-align-center .hero-content {
+  margin-inline: auto;
+  text-align: center;
+}
+.hero-banner.vg-hero-align-center .hero-subtitle {
+  margin-inline: auto;
+}
+.hero-banner.vg-hero-align-center .hero-cta-group {
+  justify-content: center;
+}
+
+.hero-banner.vg-hero-align-right {
+  justify-content: flex-end;
+}
+.hero-banner.vg-hero-align-right .hero-content {
+  margin-left: auto;
+  margin-right: 0;
+  text-align: right;
+}
+.hero-banner.vg-hero-align-right .hero-subtitle {
+  margin-left: auto;
+  margin-right: 0;
+}
+.hero-banner.vg-hero-align-right .hero-cta-group {
+  justify-content: flex-end;
+}
+
+@media (min-width: 1141px) {
+  .hero-grid.vg-hero-sidebar-right {
+    grid-template-columns: 1fr 270px;
+  }
+  .hero-grid.vg-hero-sidebar-right .hero-sidebar {
+    order: 2;
+  }
+  .hero-grid.vg-hero-sidebar-right .hero-banner {
+    order: 1;
+  }
+  .hero-grid.vg-hero-sidebar-hidden {
+    grid-template-columns: 1fr;
+  }
+  .hero-grid.vg-hero-sidebar-hidden .hero-sidebar {
+    display: none;
+  }
+}
+
+/* Configurable Category & Product Grid Columns */
+@media (min-width: 901px) {
+  .categories-grid.vg-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .categories-grid.vg-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .categories-grid.vg-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .categories-grid.vg-cols-5 {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  .categories-grid:is(.vg-cols-2, .vg-cols-3, .vg-cols-5) .category-card:nth-child(n) {
+    grid-column: span 1;
+    grid-row: span 1;
+    padding: 20px;
+  }
+
+  .products-grid.vg-cols-1 {
+    grid-template-columns: 1fr;
+  }
+  .products-grid.vg-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .products-grid.vg-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .products-grid.vg-cols-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Header Action Buttons Positioning */
+.header-actions.vg-header-align-left {
+  margin-right: auto;
+  justify-content: flex-start;
+}
+.header-actions.vg-header-align-center {
+  margin-inline: auto;
+  justify-content: center;
+}
+.header-actions.vg-header-align-right {
+  justify-content: flex-end;
+}
+
+/* Floating WhatsApp Button Corner & Size Controls */
+.floating-wa-btn.vg-float-bottom-right {
+  top: auto;
+  left: auto;
+  right: var(--vg-float-x, 22px);
+  bottom: var(--vg-float-y, 22px);
+}
+.floating-wa-btn.vg-float-bottom-left {
+  top: auto;
+  right: auto;
+  left: var(--vg-float-x, 22px);
+  bottom: var(--vg-float-y, 22px);
+}
+.floating-wa-btn.vg-float-top-right {
+  bottom: auto;
+  left: auto;
+  right: var(--vg-float-x, 22px);
+  top: var(--vg-float-y, 88px);
+}
+.floating-wa-btn.vg-float-top-left {
+  bottom: auto;
+  right: auto;
+  left: var(--vg-float-x, 22px);
+  top: var(--vg-float-y, 88px);
+}
+.floating-wa-btn.vg-float-hidden {
+  display: none !important;
+}
+.floating-wa-btn.vg-float-sm {
+  padding: 9px 14px;
+  font-size: 0.78rem;
+}
+.floating-wa-btn.vg-float-lg {
+  padding: 16px 24px;
+  font-size: 0.96rem;
+}
+.floating-wa-btn.vg-float-icon-only {
+  padding: 14px;
+}
+.floating-wa-btn.vg-float-icon-only [data-btn-label],
+.floating-wa-btn.vg-float-icon-only span {
+  display: none;
+}
+
+/* Adaptive Light Mode Support for Light Theme Presets */
+body.vg-light-theme {
+  color-scheme: light;
+}
+body.vg-light-theme .site-header {
+  background: rgba(255, 255, 255, 0.92);
+}
+body.vg-light-theme .site-header.is-scrolled {
+  background: rgba(255, 255, 255, 0.98);
+}
+body.vg-light-theme .hero-section {
+  background: linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg-page) 100%);
+}
+body.vg-light-theme .brand-name,
+body.vg-light-theme .section-title,
+body.vg-light-theme .product-title,
+body.vg-light-theme .cat-card-title,
+body.vg-light-theme .trust-title,
+body.vg-light-theme .sidebar-header {
+  color: var(--text-primary);
+}
+body.vg-light-theme .sidebar-header {
+  background: var(--bg-subtle);
+}
+body.vg-light-theme .btn-status-header,
+body.vg-light-theme .btn-login-header {
+  background: var(--bg-card);
+  color: var(--text-primary);
+}
+body.vg-light-theme .hero-banner .hero-title {
+  color: #f8fafc;
+}
+
+
