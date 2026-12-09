@@ -9,8 +9,11 @@
   'use strict';
 
   const DEFAULT_CONTENT = window.VANGUARD_DEFAULT_CONTENT;
+  const CONTENT_CACHE_KEY = 'vg_site_content_cache_v1';
   const RFQ_STORAGE_KEY = 'vanguard_rfq_quote_list_v1';
   const BUYER_STORAGE_KEY = 'vanguard_b2b_buyer_v1';
+  const BUYER_LOGINS_BACKUP_KEY = 'vg_buyer_logins_v1';
+  const INQUIRIES_STORAGE_KEY = 'vg_whatsapp_inquiries_v1';
 
   const isEditorPreview =
     new URLSearchParams(window.location.search).get('editorPreview') === '1' &&
@@ -22,6 +25,7 @@
     searchQuery: '',
     sortBy: 'featured',
     rfqList: loadRfqList(),
+    expandedSpecs: new Set(),
     selectedEditorTarget: null
   };
 
@@ -84,35 +88,64 @@
     rfqCountBadge: document.getElementById('rfqCountBadge'),
     rfqDrawerBackdrop: document.getElementById('rfqDrawerBackdrop'),
     rfqDrawerCloseBtn: document.getElementById('rfqDrawerCloseBtn'),
+    clearRfqBtn: document.getElementById('clearRfqBtn'),
+    rfqSummarySkus: document.getElementById('rfqSummarySkus'),
+    rfqSummaryUnits: document.getElementById('rfqSummaryUnits'),
     rfqDrawerBody: document.getElementById('rfqDrawerBody'),
+    rfqContactName: document.getElementById('rfqContactName'),
     rfqCompanyName: document.getElementById('rfqCompanyName'),
+    rfqBuyerPhone: document.getElementById('rfqBuyerPhone'),
+    rfqNotes: document.getElementById('rfqNotes'),
+    rfqMessagePreview: document.getElementById('rfqMessagePreview'),
+    copyRfqMsgBtn: document.getElementById('copyRfqMsgBtn'),
+    rfqDrawerFeedback: document.getElementById('rfqDrawerFeedback'),
     sendBatchWhatsappBtn: document.getElementById('sendBatchWhatsappBtn'),
     corporateEnquiryForm: document.getElementById('corporateEnquiryForm'),
     contactFormFeedback: document.getElementById('contactFormFeedback'),
 
-    // Login Drawer & Header Login Trigger
+    // Top-Right Login & Profile Edit Drawer Triggers
     openLoginDrawerBtn: document.getElementById('openLoginDrawerBtn'),
     headerLoginLabel: document.getElementById('headerLoginLabel'),
     mobileLoginTriggerBtn: document.getElementById('mobileLoginTriggerBtn'),
     loginDrawerBackdrop: document.getElementById('loginDrawerBackdrop'),
     loginDrawerCloseBtn: document.getElementById('loginDrawerCloseBtn'),
-    drawerBuyerPane: document.getElementById('drawerBuyerPane'),
-    drawerAdminPane: document.getElementById('drawerAdminPane'),
     drawerBuyerForm: document.getElementById('drawerBuyerForm'),
     drawerBuyerActiveCard: document.getElementById('drawerBuyerActiveCard'),
     drawerBuyerActiveName: document.getElementById('drawerBuyerActiveName'),
-    drawerBuyerActiveMeta: document.getElementById('drawerBuyerActiveMeta'),
+    drawerBuyerInfoRows: document.getElementById('drawerBuyerInfoRows'),
+    drawerBuyerFeedbackTop: document.getElementById('drawerBuyerFeedbackTop'),
+    drawerEditProfileBtn: document.getElementById('drawerEditProfileBtn'),
+    drawerEditProfileForm: document.getElementById('drawerEditProfileForm'),
+    editBuyerName: document.getElementById('editBuyerName'),
+    editBuyerCompany: document.getElementById('editBuyerCompany'),
+    editBuyerPhone: document.getElementById('editBuyerPhone'),
+    editBuyerEmail: document.getElementById('editBuyerEmail'),
+    drawerEditFeedback: document.getElementById('drawerEditFeedback'),
+    drawerCancelEditBtn: document.getElementById('drawerCancelEditBtn'),
+    drawerTrackStatusBtn: document.getElementById('drawerTrackStatusBtn'),
     drawerBuyerSignOutBtn: document.getElementById('drawerBuyerSignOutBtn'),
     drawerBuyerFeedback: document.getElementById('drawerBuyerFeedback'),
-    drawerAdminForm: document.getElementById('drawerAdminForm'),
-    drawerAdminActiveCard: document.getElementById('drawerAdminActiveCard'),
-    drawerAdminActiveUser: document.getElementById('drawerAdminActiveUser'),
-    drawerAdminLogoutBtn: document.getElementById('drawerAdminLogoutBtn'),
-    drawerAdminUsername: document.getElementById('drawerAdminUsername'),
-    drawerAdminPassword: document.getElementById('drawerAdminPassword'),
-    drawerPwdToggleBtn: document.getElementById('drawerPwdToggleBtn'),
-    drawerAdminFeedback: document.getElementById('drawerAdminFeedback'),
-    drawerAdminSubmitBtn: document.getElementById('drawerAdminSubmitBtn')
+
+    // Top-Right Inquiry Status Drawer & Triggers
+    openStatusDrawerBtn: document.getElementById('openStatusDrawerBtn'),
+    headerStatusCountBadge: document.getElementById('headerStatusCountBadge'),
+    mobileStatusTriggerBtn: document.getElementById('mobileStatusTriggerBtn'),
+    statusDrawerBackdrop: document.getElementById('statusDrawerBackdrop'),
+    statusDrawerCloseBtn: document.getElementById('statusDrawerCloseBtn'),
+    drawerStatusLookupForm: document.getElementById('drawerStatusLookupForm'),
+    drawerStatusLookupInput: document.getElementById('drawerStatusLookupInput'),
+    drawerStatusRefreshBtn: document.getElementById('drawerStatusRefreshBtn'),
+    drawerStatusSummary: document.getElementById('drawerStatusSummary'),
+    drawerStatusCardList: document.getElementById('drawerStatusCardList'),
+    drawerJumpToStatusSection: document.getElementById('drawerJumpToStatusSection'),
+    drawerFooterJumpStatus: document.getElementById('drawerFooterJumpStatus'),
+
+    // Public Inquiry Status Tracker Section
+    inquiryLookupForm: document.getElementById('inquiryLookupForm'),
+    inquiryLookupInput: document.getElementById('inquiryLookupInput'),
+    refreshInquiryStatusBtn: document.getElementById('refreshInquiryStatusBtn'),
+    inquiryStatusSummary: document.getElementById('inquiryStatusSummary'),
+    publicInquiryStatusList: document.getElementById('publicInquiryStatusList')
   };
 
   /* --------------------------------------------------------------------------
@@ -168,20 +201,409 @@
     return `https://wa.me/${num}?text=${encodeURIComponent(message)}`;
   }
 
-  function buildSingleProductMessage(product, qty = 1) {
+  function buildSingleProductMessage(product, qty = 1, buyer = null) {
     const compName = [getCompany().name, getCompany().nameAccent]
       .map((s) => String(s || '').trim())
       .filter(Boolean)
       .join(' ');
-    return [
+    const lines = [
       `Hello ${compName || 'Sales'} Team,`,
       `I would like a B2B quotation for:`,
       `• Product: ${product.name}`,
       `• SKU: ${product.sku}`,
       `• Category: ${product.categoryName}`,
-      `• Estimated Quantity: ${parsePositiveQty(qty)} Unit(s)`,
-      `Please share pricing, GST proforma, and dispatch lead time.`
-    ].join('\n');
+      `• Estimated Quantity: ${parsePositiveQty(qty)} Unit(s)`
+    ];
+    if (buyer && (buyer.name || buyer.company || buyer.phone)) {
+      const buyerParts = [buyer.name, buyer.company, buyer.phone].filter(Boolean).join(' | ');
+      lines.push(`• Buyer: ${buyerParts}`);
+    }
+    lines.push(`Please share pricing, GST proforma, and dispatch lead time.`);
+    return lines.join('\n');
+  }
+
+  function generateInquiryId() {
+    return `INQ-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  }
+
+  function saveLocalInquiryBackup(entry) {
+    try {
+      const raw = localStorage.getItem(INQUIRIES_STORAGE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(list) ? list : [];
+      const next = [entry, ...arr.filter((item) => item && item.id !== entry.id)].slice(0, 200);
+      localStorage.setItem(INQUIRIES_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function recordWhatsappInquiry(payload) {
+    if (isEditorPreview) return null;
+    const buyerProfile = loadBuyerProfile() || {};
+    const buyer = {
+      name: (payload.buyer && payload.buyer.name) || buyerProfile.name || '',
+      company: (payload.buyer && payload.buyer.company) || buyerProfile.company || '',
+      phone: (payload.buyer && payload.buyer.phone) || buyerProfile.phone || '',
+      email: (payload.buyer && payload.buyer.email) || buyerProfile.email || '',
+      notes: (payload.buyer && payload.buyer.notes) || ''
+    };
+    const items = Array.isArray(payload.items) ? payload.items : [];
+    const totalSkus = items.length;
+    const totalUnits = items.reduce((acc, it) => acc + parsePositiveQty(it.qty), 0);
+    const entry = {
+      id: payload.id || generateInquiryId(),
+      createdAt: new Date().toISOString(),
+      source: payload.source || 'whatsapp',
+      status: 'new',
+      buyer,
+      items,
+      totalSkus,
+      totalUnits,
+      category: payload.category || '',
+      subject: payload.subject || 'WhatsApp B2B Inquiry',
+      messageText: payload.messageText || '',
+      whatsappUrl: payload.whatsappUrl || ''
+    };
+
+    saveLocalInquiryBackup(entry);
+
+    if (window.location.protocol !== 'file:') {
+      try {
+        fetch('/api/inquiries', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(entry),
+          keepalive: true
+        })
+          .then(() => {
+            refreshPublicInquiryStatuses();
+          })
+          .catch(() => {});
+      } catch {
+        // Ignore network errors so WhatsApp navigation is never blocked
+      }
+    }
+    refreshPublicInquiryStatuses();
+    return entry;
+  }
+
+  function calculateClientTenure(dateInputRaw, fallbackIso) {
+    const raw = String(dateInputRaw || '').trim();
+    const fb = String(fallbackIso || '').trim();
+    const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})/) || fb.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const now = new Date();
+    const sy = match ? parseInt(match[1], 10) : now.getFullYear();
+    const sm = match ? parseInt(match[2], 10) : now.getMonth() + 1;
+    const sd = match ? parseInt(match[3], 10) : now.getDate();
+    const ey = now.getFullYear();
+    const em = now.getMonth() + 1;
+    const ed = now.getDate();
+
+    if (Date.UTC(sy, sm - 1, sd) >= Date.UTC(ey, em - 1, ed)) {
+      return { years: 0, months: 0, days: 0, totalDays: 0, formatted: '0 Yrs, 0 Mos, 0 Days' };
+    }
+    let years = ey - sy;
+    let months = em - sm;
+    let days = ed - sd;
+    if (days < 0) {
+      days += new Date(ey, em - 1, 0).getDate();
+      months -= 1;
+      if (days < 0) {
+        days += new Date(ey, em - 2, 0).getDate();
+        months -= 1;
+      }
+    }
+    if (months < 0) {
+      months += 12;
+      years -= 1;
+    }
+    if (years < 0) {
+      years = 0;
+      months = 0;
+      days = 0;
+    }
+    const totalDays = Math.max(0, Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000));
+    const formatted = `${years} Yr${years === 1 ? '' : 's'}, ${months} Mo${months === 1 ? '' : 's'}, ${days} Day${days === 1 ? '' : 's'}`;
+    return { years, months, days, totalDays, formatted };
+  }
+
+  function formatPublicCustomerCategory(slug) {
+    const map = {
+      'new-customer': 'New Customer',
+      'months-with-us': 'Months With Us',
+      '1-year': '1+ Year With Us',
+      '3-years': '3+ Years With Us',
+      '5-years-vip': '5+ Years VIP Partner',
+      dealer: 'OEM / Bulk Dealer'
+    };
+    return map[slug] || 'New Customer';
+  }
+
+  function formatPublicStatusLabel(st) {
+    const map = { new: 'Submitted', 'in-progress': 'Reviewing', quoted: 'Quoted', closed: 'Completed' };
+    return map[st] || 'Submitted';
+  }
+
+  function readLocalInquiryBackups() {
+    try {
+      const raw = localStorage.getItem(INQUIRIES_STORAGE_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function renderStatusCardsHtml(rows) {
+    const stages = [
+      { key: 'new', label: 'Submitted' },
+      { key: 'in-progress', label: 'Reviewing' },
+      { key: 'quoted', label: 'Quoted' },
+      { key: 'closed', label: 'Completed' }
+    ];
+    return rows
+      .map((item) => {
+        const st = item.status || 'new';
+        const stageIdx = Math.max(0, stages.findIndex((s) => s.key === st));
+        const tenure = item.tenure || calculateClientTenure(item.connectedSince || item.createdAt, item.createdAt);
+        const createdText = item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Recent';
+        const waFollowup = buildWhatsAppUrl(
+          `Hello, I am checking the status of my Inquiry (${item.id})${item.buyerCompany ? ` from ${item.buyerCompany}` : ''}.`
+        );
+        return `
+          <article class="status-card">
+            <div class="status-card-top">
+              <span class="status-id-code">${escapeHtml(item.id)}</span>
+              <span class="status-pill st-${escapeHtml(st)}">${escapeHtml(formatPublicStatusLabel(st))}</span>
+            </div>
+            <div class="status-card-subject">${escapeHtml(item.subject || 'B2B Inquiry')}</div>
+            <div class="status-card-meta">
+              ${item.buyerCompany ? `<span>${escapeHtml(item.buyerCompany)}</span>` : ''}
+              ${item.totalSkus ? `<span>${item.totalSkus} SKU(s) &bull; ${item.totalUnits} Unit(s)</span>` : ''}
+              <span>Submitted: ${escapeHtml(createdText)}</span>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
+              <span class="tenure-chip">${escapeHtml(formatPublicCustomerCategory(item.customerCategory))} &bull; Connected: ${escapeHtml(tenure.formatted)}</span>
+            </div>
+            <div class="status-step-track" aria-label="Inquiry progress stages">
+              ${stages
+                .map((step, idx) => {
+                  const cls = idx < stageIdx ? 'is-reached' : idx === stageIdx ? 'is-current' : '';
+                  return `<div class="status-step ${cls}">${escapeHtml(step.label)}</div>`;
+                })
+                .join('')}
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:auto;">
+              <span style="font-size:0.72rem; color:var(--text-muted);">${item.messagesSentCount ? `${item.messagesSentCount} reply(ies) sent` : 'Updated automatically'}</span>
+              <a href="${escapeHtml(waFollowup)}" target="_blank" rel="noopener noreferrer" class="btn-secondary-outline" style="padding:6px 11px; font-size:0.75rem;">
+                Follow Up &rarr;
+              </a>
+            </div>
+          </article>`;
+      })
+      .join('');
+  }
+
+  async function refreshPublicInquiryStatuses(manualQuery = '', targetScope = 'both') {
+    if (isEditorPreview) return;
+    if (!els.publicInquiryStatusList && !els.drawerStatusCardList) return;
+    const trimmed = String(manualQuery || '').trim();
+    const localAll = readLocalInquiryBackups();
+    const buyer = loadBuyerProfile();
+    const serverHits = [];
+
+    if (window.location.protocol !== 'file:') {
+      const queries = [];
+      if (trimmed) {
+        if (/^INQ-/i.test(trimmed)) {
+          queries.push(`/api/inquiry-status?id=${encodeURIComponent(trimmed)}`);
+        } else {
+          queries.push(`/api/inquiry-status?phone=${encodeURIComponent(trimmed)}`);
+          queries.push(`/api/inquiry-status?id=${encodeURIComponent(trimmed)}`);
+        }
+      } else {
+        if (buyer && buyer.phone) {
+          queries.push(`/api/inquiry-status?phone=${encodeURIComponent(buyer.phone)}`);
+        }
+        localAll.slice(0, 10).forEach((loc) => {
+          if (loc && loc.id) queries.push(`/api/inquiry-status?id=${encodeURIComponent(loc.id)}`);
+        });
+      }
+
+      const uniqueUrls = Array.from(new Set(queries)).slice(0, 10);
+      await Promise.all(
+        uniqueUrls.map(async (url) => {
+          try {
+            const resp = await fetch(url, { cache: 'no-store' });
+            if (!resp.ok) return;
+            const data = await resp.json();
+            if (data && Array.isArray(data.inquiries)) {
+              data.inquiries.forEach((item) => {
+                if (item && item.id) serverHits.push(item);
+              });
+            }
+          } catch {
+            // fallback to local backups
+          }
+        })
+      );
+    }
+
+    const byId = new Map();
+    const normalizedFilterPhone = trimmed.replace(/\D+/g, '').slice(-10);
+
+    serverHits.forEach((s) => {
+      byId.set(s.id, s);
+    });
+
+    localAll.forEach((loc) => {
+      if (!loc || !loc.id || byId.has(loc.id)) return;
+      const b = loc.buyer || {};
+      const lPhone = String(b.phone || '').replace(/\D+/g, '').slice(-10);
+      if (trimmed) {
+        const idMatch = loc.id.toLowerCase() === trimmed.toLowerCase();
+        const phoneMatch = normalizedFilterPhone.length >= 7 && lPhone === normalizedFilterPhone;
+        if (!idMatch && !phoneMatch) return;
+      }
+      byId.set(loc.id, {
+        id: loc.id,
+        status: loc.status || 'new',
+        statusLabel: formatPublicStatusLabel(loc.status),
+        createdAt: loc.createdAt || '',
+        updatedAt: loc.updatedAt || loc.createdAt || '',
+        subject: loc.subject || 'WhatsApp B2B Inquiry',
+        category: loc.category || '',
+        totalSkus: loc.totalSkus || 0,
+        totalUnits: loc.totalUnits || 0,
+        items: loc.items || [],
+        buyerName: b.name || '',
+        buyerCompany: b.company || '',
+        customerCategory: loc.customerCategory || 'new-customer',
+        connectedSince: loc.connectedSince || '',
+        tenure: calculateClientTenure(loc.connectedSince || loc.createdAt, loc.createdAt),
+        whatsappUrl: loc.whatsappUrl || ''
+      });
+    });
+
+    const rows = Array.from(byId.values()).sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime() || 0;
+      const tb = new Date(b.createdAt || 0).getTime() || 0;
+      return tb - ta;
+    });
+
+    if (els.headerStatusCountBadge && !trimmed) {
+      els.headerStatusCountBadge.textContent = String(rows.length);
+      els.headerStatusCountBadge.hidden = rows.length === 0;
+    }
+
+    const summaryHtml = trimmed
+      ? `Showing <strong>${rows.length}</strong> matching inquiry result(s) for "<strong>${escapeHtml(trimmed)}</strong>".`
+      : rows.length
+      ? `Showing <strong>${rows.length}</strong> tracked inquiry(ies) on this device.`
+      : 'Enter your Inquiry Reference ID (INQ-...) or phone number above to check live status.';
+
+    const emptyHtml = `
+      <div class="status-empty-state">
+        No inquiries found${trimmed ? ` for "${escapeHtml(trimmed)}"` : ' on this device yet'}. Submit a Quote Bundle or search with your Inquiry ID / phone number to view live status.
+      </div>`;
+
+    const cardsHtml = rows.length ? renderStatusCardsHtml(rows) : emptyHtml;
+
+    if (targetScope === 'both' || targetScope === 'section') {
+      if (els.inquiryStatusSummary) els.inquiryStatusSummary.innerHTML = summaryHtml;
+      if (els.publicInquiryStatusList) els.publicInquiryStatusList.innerHTML = cardsHtml;
+    }
+    if (targetScope === 'both' || targetScope === 'drawer') {
+      if (els.drawerStatusSummary) els.drawerStatusSummary.innerHTML = summaryHtml;
+      if (els.drawerStatusCardList) els.drawerStatusCardList.innerHTML = cardsHtml;
+    }
+  }
+
+  function initInquiryStatusTracker() {
+    if (!els.publicInquiryStatusList || isEditorPreview) return;
+    if (els.inquiryLookupForm) {
+      els.inquiryLookupForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        refreshPublicInquiryStatuses(els.inquiryLookupInput ? els.inquiryLookupInput.value : '');
+      });
+    }
+    if (els.refreshInquiryStatusBtn) {
+      els.refreshInquiryStatusBtn.addEventListener('click', () => {
+        if (els.inquiryLookupInput) els.inquiryLookupInput.value = '';
+        refreshPublicInquiryStatuses('');
+      });
+    }
+    refreshPublicInquiryStatuses('');
+  }
+
+  function saveLocalBuyerBackup(profile) {
+    try {
+      const raw = localStorage.getItem(BUYER_LOGINS_BACKUP_KEY);
+      const list = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(list) ? list : [];
+      const phoneKey = String(profile.phone || '').replace(/\D+/g, '').slice(-10);
+      const emailKey = String(profile.email || '').trim().toLowerCase();
+      const idx = arr.findIndex((b) => {
+        if (!b) return false;
+        const bp = String(b.phone || '').replace(/\D+/g, '').slice(-10);
+        const be = String(b.email || '').trim().toLowerCase();
+        return (phoneKey && bp === phoneKey) || (emailKey && be === emailKey);
+      });
+      const existing = idx >= 0 ? arr[idx] : null;
+      const entry = {
+        id: (existing && existing.id) || `BUY-${Date.now().toString(36).toUpperCase()}`,
+        name: profile.name || (existing && existing.name) || '',
+        company: profile.company || (existing && existing.company) || '',
+        phone: profile.phone || (existing && existing.phone) || '',
+        email: profile.email || (existing && existing.email) || '',
+        source: profile.source || 'header-drawer',
+        customerCategory: (existing && existing.customerCategory) || 'new-customer',
+        yearsWithUs: (existing && existing.yearsWithUs) ?? 0,
+        isLead: Boolean(existing && existing.isLead),
+        leadStage: (existing && existing.leadStage) || 'none',
+        loginCount: ((existing && existing.loginCount) || 0) + 1,
+        firstLoginAt: (existing && existing.firstLoginAt) || profile.signedInAt,
+        lastLoginAt: profile.signedInAt
+      };
+      const next = idx >= 0 ? arr.map((item, i) => (i === idx ? entry : item)) : [entry, ...arr].slice(0, 200);
+      localStorage.setItem(BUYER_LOGINS_BACKUP_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  async function syncBuyerToServer(profile, extra = {}) {
+    if (isEditorPreview) return null;
+    const payload = { ...profile, ...extra };
+    saveLocalBuyerBackup(payload);
+    if (window.location.protocol === 'file:') return null;
+    try {
+      const resp = await fetch('/api/buyers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        keepalive: true
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      if (data && data.buyer) {
+        const merged = {
+          ...profile,
+          customerId: data.buyer.id || profile.customerId || '',
+          customerCategory: data.buyer.customerCategory || profile.customerCategory || 'new-customer',
+          connectedSince: data.buyer.connectedSince || profile.connectedSince || '',
+          loginCount: data.buyer.loginCount || profile.loginCount || 1
+        };
+        try {
+          localStorage.setItem(BUYER_STORAGE_KEY, JSON.stringify(merged));
+        } catch {}
+        return merged;
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
 
   function loadRfqList() {
@@ -239,11 +661,59 @@
   }
 
   /* --------------------------------------------------------------------------
-     Persistent Hydration (Company + Blocks + Categories + Products)
+     Persistent Hydration (Cached Pre-Hydration + Speculative Prefetch)
      -------------------------------------------------------------------------- */
+  function readCachedSiteContent() {
+    try {
+      const raw = localStorage.getItem(CONTENT_CACHE_KEY);
+      if (!raw) return null;
+      const data = JSON.parse(raw);
+      if (data && data.company && data.blocks && Array.isArray(data.categories) && Array.isArray(data.products)) {
+        data.blocks = { ...DEFAULT_CONTENT.blocks, ...data.blocks };
+        return data;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function writeCachedSiteContent(data) {
+    try {
+      if (data && data.company && data.blocks && Array.isArray(data.categories) && Array.isArray(data.products)) {
+        localStorage.setItem(CONTENT_CACHE_KEY, JSON.stringify(data));
+      }
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  function finishInitialPaint() {
+    if (window.__VG_HYDRATE_TIMER) {
+      clearTimeout(window.__VG_HYDRATE_TIMER);
+      window.__VG_HYDRATE_TIMER = null;
+    }
+    document.documentElement.classList.remove('vg-hydrating');
+    document.documentElement.classList.add('vg-ready');
+  }
+
   async function loadPersistentContent() {
     if (window.location.protocol === 'file:') {
-      return;
+      return false;
+    }
+    if (!isEditorPreview && window.__VG_CONTENT_PREFETCH) {
+      try {
+        const prefetched = await window.__VG_CONTENT_PREFETCH;
+        window.__VG_CONTENT_PREFETCH = null;
+        if (prefetched && prefetched.company && prefetched.blocks && prefetched.categories && prefetched.products) {
+          prefetched.blocks = { ...DEFAULT_CONTENT.blocks, ...prefetched.blocks };
+          state.content = prefetched;
+          writeCachedSiteContent(prefetched);
+          return true;
+        }
+      } catch {
+        // Fall through to standard sources
+      }
     }
     const sources = ['/api/content', 'data/site-content.json'];
     for (const url of sources) {
@@ -254,12 +724,14 @@
         if (data && data.company && data.blocks && data.categories && data.products) {
           data.blocks = { ...DEFAULT_CONTENT.blocks, ...data.blocks };
           state.content = data;
-          return;
+          writeCachedSiteContent(data);
+          return true;
         }
       } catch {
         // Try next source
       }
     }
+    return false;
   }
 
   function applyCompanySettings() {
@@ -440,6 +912,7 @@
     renderFilterPills();
     syncRfqWithCatalog();
     renderProducts();
+    updateRfqSummaryAndPreview();
     if (isEditorPreview) {
       reapplyEditorSelectionHighlight();
     }
@@ -613,19 +1086,23 @@
   function renderCategoryShowcase() {
     const cats = getCategories();
     els.categoriesGrid.innerHTML = cats
-      .map((cat) => {
+      .map((cat, idx) => {
         const isSelected = state.activeCategory === cat.id;
+        const numTag = String(idx + 1).padStart(2, '0');
         return `
-        <button type="button" class="category-card ${isSelected ? 'is-selected' : ''}" data-cat-card="${escapeHtml(cat.id)}">
+        <button type="button" class="category-card bento-fade reveal ${isSelected ? 'is-selected' : ''}" style="--bento-idx: ${idx};" data-cat-card="${escapeHtml(cat.id)}">
           <div>
             <div class="cat-card-top">
               <div class="cat-icon-box">${cat.iconSvg || ''}</div>
-              <span class="cat-sku-pill">${escapeHtml(cat.countLabel)}</span>
+              <div class="cat-card-meta-right">
+                <span class="cat-index-tag">${numTag}</span>
+                <span class="cat-sku-pill">${escapeHtml(cat.countLabel)}</span>
+              </div>
             </div>
             <h3 class="cat-card-title" style="margin-top: 14px;">${escapeHtml(cat.name)}</h3>
             <p class="cat-card-desc">${escapeHtml(cat.description)}</p>
           </div>
-          <span class="cat-card-cta">View Equipment &rarr;</span>
+          <span class="cat-card-cta">Explore Division &rarr;</span>
         </button>`;
       })
       .join('');
@@ -635,6 +1112,8 @@
         selectCategory(card.getAttribute('data-cat-card'), true);
       });
     });
+
+    observeDynamicReveals();
   }
 
   function renderFilterPills() {
@@ -724,8 +1203,13 @@
     els.productsGrid.innerHTML = list
       .map((product) => {
         const isInRfq = state.rfqList.some((item) => item.id === product.id);
-        const waUrl = buildWhatsAppUrl(buildSingleProductMessage(product, 1));
-        const specsHtml = (product.shortSpecs || [])
+        const isExpanded = state.expandedSpecs.has(product.id);
+        const buyerProfile = loadBuyerProfile();
+        const waUrl = buildWhatsAppUrl(buildSingleProductMessage(product, 1, buyerProfile));
+        const shortSpecs = product.shortSpecs || [];
+        const extraSpecs = Object.entries(product.fullSpecs || {}).slice(0, 3);
+        const totalSpecRows = shortSpecs.length + extraSpecs.length;
+        const specsHtml = shortSpecs
           .map(
             (s) => `
           <div class="product-spec-row">
@@ -734,6 +1218,19 @@
           </div>`
           )
           .join('');
+        const extraSpecsHtml = extraSpecs
+          .map(
+            ([k, v]) => `
+          <div class="product-spec-row">
+            <span class="spec-key">${escapeHtml(k)}</span>
+            <span class="spec-val">${escapeHtml(v)}</span>
+          </div>`
+          )
+          .join('');
+        const appsHtml = product.applications
+          ? `<div class="product-apps-note"><strong>Applications:</strong> ${escapeHtml(product.applications)}</div>`
+          : '';
+        const panelId = `specs-panel-${escapeHtml(product.id)}`;
 
         return `
           <article class="product-card" data-product-id="${escapeHtml(product.id)}">
@@ -755,29 +1252,72 @@
                 <span class="product-sku">${escapeHtml(product.sku)}</span>
               </div>
               <h3 class="product-title" data-product-edit="${escapeHtml(product.id)}" data-product-field="name">${escapeHtml(product.name)}</h3>
-              <div class="product-specs-list" data-product-edit="${escapeHtml(product.id)}" data-product-field="specs">${specsHtml}</div>
+
               <div class="product-availability">
                 <span class="stock-indicator">${escapeHtml(product.leadTime)}</span>
                 <span class="moq-tag">${escapeHtml(product.moq)}</span>
               </div>
+
+              <div class="product-accordion">
+                <button
+                  type="button"
+                  class="product-accordion-trigger"
+                  data-toggle-accordion="${escapeHtml(product.id)}"
+                  aria-expanded="${isExpanded ? 'true' : 'false'}"
+                  aria-controls="${panelId}"
+                >
+                  <span class="accordion-trigger-left">
+                    <span>Specs &amp; Applications</span>
+                    <span class="accordion-count-chip">${totalSpecRows}</span>
+                  </span>
+                  <svg class="accordion-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" aria-hidden="true">
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                  </svg>
+                </button>
+                <div class="product-accordion-panel ${isExpanded ? 'is-open' : ''}" id="${panelId}">
+                  <div class="product-accordion-inner">
+                    <div class="product-specs-list" data-product-edit="${escapeHtml(product.id)}" data-product-field="specs">
+                      ${specsHtml}
+                      ${extraSpecsHtml}
+                      ${appsHtml}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div class="product-actions">
-                <a href="${waUrl}" class="btn-wa-card" target="_blank" rel="noopener noreferrer">
+                <div class="product-sub-actions">
+                  <button type="button" class="btn-card-outline ${isInRfq ? 'is-added' : ''}" data-toggle-rfq="${escapeHtml(product.id)}">
+                    ${isInRfq ? '&#10003; In Bundle' : '+ Bundle SKU'}
+                  </button>
+                  <button type="button" class="btn-card-outline" data-view-spec="${escapeHtml(product.id)}">Full Specs</button>
+                </div>
+                <a href="${waUrl}" class="btn-wa-card" data-single-wa="${escapeHtml(product.id)}" target="_blank" rel="noopener noreferrer">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.47 0 .11 5.36.11 11.95c0 2.11.55 4.17 1.6 5.98L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.49h.01c6.59 0 11.95-5.36 11.95-11.95 0-3.19-1.24-6.19-3.5-8.43Z"/>
                   </svg>
                   Enquire on WhatsApp
                 </a>
-                <div class="product-sub-actions">
-                  <button type="button" class="btn-card-outline" data-view-spec="${escapeHtml(product.id)}">View Specs</button>
-                  <button type="button" class="btn-card-outline ${isInRfq ? 'is-added' : ''}" data-toggle-rfq="${escapeHtml(product.id)}">
-                    ${isInRfq ? '&#10003; In Quote List' : '+ Quote List'}
-                  </button>
-                </div>
               </div>
             </div>
           </article>`;
       })
       .join('');
+
+    els.productsGrid.querySelectorAll('[data-toggle-accordion]').forEach((trigger) => {
+      trigger.addEventListener('click', () => {
+        const id = trigger.getAttribute('data-toggle-accordion');
+        const panel = trigger.nextElementSibling;
+        const nextOpen = !state.expandedSpecs.has(id);
+        if (nextOpen) {
+          state.expandedSpecs.add(id);
+        } else {
+          state.expandedSpecs.delete(id);
+        }
+        trigger.setAttribute('aria-expanded', String(nextOpen));
+        if (panel) panel.classList.toggle('is-open', nextOpen);
+      });
+    });
 
     els.productsGrid.querySelectorAll('[data-view-spec]').forEach((btn) => {
       btn.addEventListener('click', () => openSpecModal(btn.getAttribute('data-view-spec')));
@@ -785,6 +1325,33 @@
 
     els.productsGrid.querySelectorAll('[data-toggle-rfq]').forEach((btn) => {
       btn.addEventListener('click', () => toggleRfqItem(btn.getAttribute('data-toggle-rfq')));
+    });
+
+    els.productsGrid.querySelectorAll('[data-single-wa]').forEach((link) => {
+      link.addEventListener('click', () => {
+        const id = link.getAttribute('data-single-wa');
+        const product = getProducts().find((p) => p.id === id);
+        if (!product) return;
+        const msg = buildSingleProductMessage(product, 1, loadBuyerProfile());
+        const url = buildWhatsAppUrl(msg);
+        link.href = url;
+        recordWhatsappInquiry({
+          source: 'product-card',
+          category: product.categoryName,
+          subject: `${product.name} [${product.sku}]`,
+          items: [
+            {
+              id: product.id,
+              sku: product.sku,
+              name: product.name,
+              categoryName: product.categoryName,
+              qty: 1
+            }
+          ],
+          messageText: msg,
+          whatsappUrl: url
+        });
+      });
     });
   }
 
@@ -908,7 +1475,7 @@
           <span class="product-brand">${escapeHtml(product.brand)}</span>
           <span class="product-sku">${escapeHtml(product.sku)}</span>
         </div>
-        <h2 id="specModalTitle" style="font-size: 1.32rem; font-weight: 800; color: var(--navy-900); margin: 4px 0 8px;">
+        <h2 id="specModalTitle" style="font-size: 1.32rem; font-weight: 800; color: var(--white); margin: 4px 0 8px;">
           ${escapeHtml(product.name)}
         </h2>
         ${
@@ -922,7 +1489,7 @@
         ${specRows ? `<table class="modal-specs-table"><tbody>${specRows}</tbody></table>` : ''}
 
         <div class="modal-qty-row">
-          <label for="modalQtyInput" style="font-size: 0.82rem; font-weight: 700; color: var(--navy-900);">
+          <label for="modalQtyInput" style="font-size: 0.82rem; font-weight: 700; color: var(--text-primary);">
             Enquiry Quantity:
           </label>
           <input type="number" id="modalQtyInput" class="modal-qty-input" min="1" value="${initialQty}" />
@@ -934,7 +1501,7 @@
             Send WhatsApp Enquiry
           </a>
           <button type="button" id="modalAddRfqBtn" class="btn-card-outline ${existingRfq ? 'is-added' : ''}" style="padding: 12px 16px;">
-            ${existingRfq ? 'Update Quote List ✓' : '+ Add to Quote List'}
+            ${existingRfq ? 'Update Bundle ✓' : '+ Add to Bundle'}
           </button>
         </div>
       </div>`;
@@ -943,22 +1510,47 @@
     const waBtn = document.getElementById('modalWaDirectBtn');
     const addRfqBtn = document.getElementById('modalAddRfqBtn');
 
-    qtyInput.addEventListener('input', () => {
+    const updateModalWaHref = () => {
       const qty = parsePositiveQty(qtyInput.value);
-      waBtn.href = buildWhatsAppUrl(buildSingleProductMessage(product, qty));
-    });
+      waBtn.href = buildWhatsAppUrl(buildSingleProductMessage(product, qty, loadBuyerProfile()));
+    };
+
+    qtyInput.addEventListener('input', updateModalWaHref);
 
     qtyInput.addEventListener('change', () => {
       const qty = parsePositiveQty(qtyInput.value);
       qtyInput.value = String(qty);
-      waBtn.href = buildWhatsAppUrl(buildSingleProductMessage(product, qty));
+      updateModalWaHref();
+    });
+
+    waBtn.addEventListener('click', () => {
+      const qty = parsePositiveQty(qtyInput.value);
+      const msg = buildSingleProductMessage(product, qty, loadBuyerProfile());
+      const url = buildWhatsAppUrl(msg);
+      waBtn.href = url;
+      recordWhatsappInquiry({
+        source: 'spec-modal',
+        category: product.categoryName,
+        subject: `${product.name} [${product.sku}] x ${qty}`,
+        items: [
+          {
+            id: product.id,
+            sku: product.sku,
+            name: product.name,
+            categoryName: product.categoryName,
+            qty
+          }
+        ],
+        messageText: msg,
+        whatsappUrl: url
+      });
     });
 
     addRfqBtn.addEventListener('click', () => {
       const qty = parsePositiveQty(qtyInput.value);
       qtyInput.value = String(qty);
       addOrUpdateRfqItem(product.id, qty);
-      addRfqBtn.textContent = 'Added to Quote List ✓';
+      addRfqBtn.textContent = 'Added to Bundle ✓';
       addRfqBtn.classList.add('is-added');
     });
 
@@ -980,6 +1572,7 @@
       if (e.key === 'Escape') {
         closeSpecModal();
         closeRfqDrawer();
+        closeStatusDrawer();
         closeLoginDrawer();
       }
     });
@@ -1003,13 +1596,86 @@
     renderRfqDrawer();
   }
 
+  function getBundleDraftPayload(refId = '') {
+    const products = getProducts();
+    const items = state.rfqList
+      .map((entry) => {
+        const product = products.find((p) => p.id === entry.id);
+        if (!product) return null;
+        return {
+          id: product.id,
+          sku: product.sku,
+          name: product.name,
+          categoryName: product.categoryName,
+          qty: parsePositiveQty(entry.qty)
+        };
+      })
+      .filter(Boolean);
+
+    const contactName = (els.rfqContactName && els.rfqContactName.value || '').trim();
+    const company = (els.rfqCompanyName && els.rfqCompanyName.value || '').trim();
+    const phone = (els.rfqBuyerPhone && els.rfqBuyerPhone.value || '').trim();
+    const notes = (els.rfqNotes && els.rfqNotes.value || '').trim();
+    const compName = [getCompany().name, getCompany().nameAccent]
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .join(' ');
+
+    const totalSkus = items.length;
+    const totalUnits = items.reduce((acc, it) => acc + it.qty, 0);
+
+    const lines = [`Hello ${compName || 'Sales'} Team,`];
+    if (refId) lines.push(`Quote Reference: ${refId}`);
+    if (company) lines.push(`Company / Plant: ${company}`);
+    if (contactName) lines.push(`Contact Person: ${contactName}`);
+    if (phone) lines.push(`Phone / WhatsApp: ${phone}`);
+
+    if (items.length === 0) {
+      lines.push('I would like to request a B2B industrial catalog quotation.');
+    } else {
+      lines.push(`B2B Bundled Quote Request (${totalSkus} SKU${totalSkus === 1 ? '' : 's'}, ${totalUnits} Total Units):`);
+      items.forEach((it, idx) => {
+        lines.push(`${idx + 1}. ${it.name} [${it.sku}] — Qty: ${it.qty}`);
+      });
+    }
+    if (notes) lines.push(`Delivery / Notes: ${notes}`);
+    lines.push('Kindly share GST proforma invoice, bulk pricing, and dispatch timeline.');
+
+    const messageText = lines.join('\n');
+    return {
+      items,
+      totalSkus,
+      totalUnits,
+      buyer: { name: contactName, company, phone, notes },
+      messageText,
+      whatsappUrl: buildWhatsAppUrl(messageText)
+    };
+  }
+
+  function updateRfqSummaryAndPreview() {
+    const bundle = getBundleDraftPayload();
+    if (els.rfqSummarySkus) {
+      els.rfqSummarySkus.textContent = `${bundle.totalSkus} SKU${bundle.totalSkus === 1 ? '' : 's'} selected`;
+    }
+    if (els.rfqSummaryUnits) {
+      els.rfqSummaryUnits.textContent = `${bundle.totalUnits} Total Unit${bundle.totalUnits === 1 ? '' : 's'}`;
+    }
+    if (els.clearRfqBtn) {
+      els.clearRfqBtn.style.display = bundle.totalSkus > 0 ? '' : 'none';
+    }
+    if (els.rfqMessagePreview) {
+      els.rfqMessagePreview.textContent = bundle.messageText;
+    }
+  }
+
   function renderRfqDrawer() {
     if (state.rfqList.length === 0) {
       els.rfqDrawerBody.innerHTML = `
-        <div style="text-align: center; padding: 40px 16px; color: var(--text-secondary);">
-          <p style="font-weight: 700; color: var(--navy-900); margin-bottom: 6px;">Your Quote List is empty</p>
-          <p style="font-size: 0.85rem;">Click <strong>+ Quote List</strong> on any product card to bundle multiple SKUs into one structured WhatsApp enquiry.</p>
+        <div style="text-align: center; padding: 38px 16px; color: var(--text-secondary);">
+          <p style="font-weight: 700; color: var(--white); margin-bottom: 6px;">Your Quote Bundle is empty</p>
+          <p style="font-size: 0.85rem;">Click <strong>+ Bundle SKU</strong> on any product card to bundle multiple SKUs into one pre-populated WhatsApp inquiry.</p>
         </div>`;
+      updateRfqSummaryAndPreview();
       return;
     }
 
@@ -1023,16 +1689,33 @@
             <img src="${escapeHtml(product.image)}" alt="" />
             <div class="rfq-item-info">
               <div class="rfq-item-title">${escapeHtml(product.name)}</div>
-              <div class="rfq-item-sku">${escapeHtml(product.sku)}</div>
+              <div class="rfq-item-sku">${escapeHtml(product.sku)} &bull; ${escapeHtml(product.categoryName)}</div>
               <div class="rfq-qty-ctrl">
-                <label style="font-size: 0.74rem; color: var(--text-muted);">Qty:</label>
-                <input type="number" min="1" value="${entry.qty}" data-rfq-qty="${escapeHtml(product.id)}" />
-                <button type="button" data-rfq-remove="${escapeHtml(product.id)}" style="font-size: 0.75rem; color: #dc2626; font-weight: 600; margin-left: 8px;">Remove</button>
+                <div class="rfq-qty-stepper">
+                  <button type="button" class="rfq-step-btn" data-rfq-step="-1" data-rfq-id="${escapeHtml(product.id)}" aria-label="Decrease quantity">&minus;</button>
+                  <input type="number" min="1" value="${entry.qty}" data-rfq-qty="${escapeHtml(product.id)}" aria-label="Quantity for ${escapeHtml(product.sku)}" />
+                  <button type="button" class="rfq-step-btn" data-rfq-step="1" data-rfq-id="${escapeHtml(product.id)}" aria-label="Increase quantity">+</button>
+                </div>
+                <button type="button" data-rfq-remove="${escapeHtml(product.id)}" style="font-size: 0.74rem; color: #f87171; font-weight: 600; margin-left: auto;">Remove</button>
               </div>
             </div>
           </div>`;
       })
       .join('');
+
+    els.rfqDrawerBody.querySelectorAll('[data-rfq-step]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-rfq-id');
+        const delta = parseInt(btn.getAttribute('data-rfq-step'), 10) || 0;
+        const item = state.rfqList.find((i) => i.id === id);
+        if (!item) return;
+        item.qty = Math.max(1, parsePositiveQty(item.qty) + delta);
+        saveRfqList();
+        const inp = els.rfqDrawerBody.querySelector(`[data-rfq-qty="${CSS.escape(id)}"]`);
+        if (inp) inp.value = String(item.qty);
+        updateRfqSummaryAndPreview();
+      });
+    });
 
     els.rfqDrawerBody.querySelectorAll('[data-rfq-qty]').forEach((input) => {
       input.addEventListener('input', () => {
@@ -1042,6 +1725,7 @@
         if (item) {
           item.qty = val;
           saveRfqList();
+          updateRfqSummaryAndPreview();
         }
       });
       input.addEventListener('change', () => {
@@ -1052,6 +1736,7 @@
         if (item) {
           item.qty = val;
           saveRfqList();
+          updateRfqSummaryAndPreview();
         }
       });
     });
@@ -1065,9 +1750,15 @@
         renderRfqDrawer();
       });
     });
+
+    updateRfqSummaryAndPreview();
   }
 
   function openRfqDrawer() {
+    if (els.rfqDrawerFeedback) {
+      els.rfqDrawerFeedback.className = 'form-feedback';
+      els.rfqDrawerFeedback.textContent = '';
+    }
     renderRfqDrawer();
     els.rfqDrawerBackdrop.classList.add('is-open');
     document.body.style.overflow = 'hidden';
@@ -1086,33 +1777,68 @@
       if (e.target === els.rfqDrawerBackdrop) closeRfqDrawer();
     });
 
-    els.sendBatchWhatsappBtn.addEventListener('click', () => {
-      const company = (els.rfqCompanyName.value || '').trim();
-      const products = getProducts();
-      if (state.rfqList.length === 0) {
-        window.open(
-          buildWhatsAppUrl(`Hello, ${company ? `from ${company}, ` : ''}I would like to request a B2B catalog quotation.`),
-          '_blank',
-          'noopener,noreferrer'
-        );
-        return;
-      }
+    if (els.clearRfqBtn) {
+      els.clearRfqBtn.addEventListener('click', () => {
+        state.rfqList = [];
+        saveRfqList();
+        renderProducts();
+        renderRfqDrawer();
+      });
+    }
 
-      const lines = [
-        `Hello ${getCompany().name || 'Sales'} Team,`,
-        company ? `Company / Location: ${company}` : 'B2B Multi-Item Quotation Request:',
-        'Please quote for the following equipment:'
-      ];
+    [els.rfqContactName, els.rfqCompanyName, els.rfqBuyerPhone, els.rfqNotes].forEach((inp) => {
+      if (inp) inp.addEventListener('input', updateRfqSummaryAndPreview);
+    });
 
-      state.rfqList.forEach((entry, idx) => {
-        const product = products.find((p) => p.id === entry.id);
-        if (product) {
-          lines.push(`${idx + 1}. ${product.name} [${product.sku}] — Qty: ${entry.qty}`);
+    if (els.copyRfqMsgBtn) {
+      els.copyRfqMsgBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const text = getBundleDraftPayload().messageText;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            els.copyRfqMsgBtn.textContent = 'Copied!';
+            setTimeout(() => {
+              els.copyRfqMsgBtn.textContent = 'Copy';
+            }, 1500);
+          }).catch(() => {});
         }
       });
+    }
 
-      lines.push('Kindly share GST proforma invoice, bulk pricing, and delivery timeline.');
-      window.open(buildWhatsAppUrl(lines.join('\n')), '_blank', 'noopener,noreferrer');
+    els.sendBatchWhatsappBtn.addEventListener('click', () => {
+      const refId = generateInquiryId();
+      const bundle = getBundleDraftPayload(refId);
+      const subject =
+        bundle.totalSkus > 0
+          ? `Bundled Quote (${bundle.totalSkus} SKU${bundle.totalSkus === 1 ? '' : 's'}, ${bundle.totalUnits} Units)`
+          : 'General Quote Bundle Inquiry';
+
+      recordWhatsappInquiry({
+        id: refId,
+        source: 'quote-drawer',
+        category: bundle.items.map((it) => it.categoryName).filter(Boolean).slice(0, 2).join(', '),
+        subject,
+        buyer: bundle.buyer,
+        items: bundle.items,
+        messageText: bundle.messageText,
+        whatsappUrl: bundle.whatsappUrl
+      });
+
+      window.open(bundle.whatsappUrl, '_blank', 'noopener,noreferrer');
+
+      if (els.rfqDrawerFeedback) {
+        els.rfqDrawerFeedback.className = 'form-feedback is-success';
+        els.rfqDrawerFeedback.innerHTML =
+          `Quote <strong>${escapeHtml(refId)}</strong> prepared! Status: <strong>Submitted</strong> &bull; <button type="button" id="closeRfqToTrackLink" style="text-decoration: underline; color:#86efac; font-weight:700; cursor:pointer;">Track Status &rarr;</button> &bull; <a href="${escapeHtml(bundle.whatsappUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">Open WhatsApp &rarr;</a>`;
+        const link = document.getElementById('closeRfqToTrackLink');
+        if (link) {
+          link.addEventListener('click', () => {
+            closeRfqDrawer();
+            openStatusDrawer();
+          });
+        }
+      }
     });
   }
 
@@ -1134,8 +1860,9 @@
         return;
       }
 
+      const refId = generateInquiryId();
       const waMessage = [
-        `New Corporate B2B Enquiry`,
+        `New Corporate B2B Enquiry (${refId})`,
         `• Contact Name: ${name}`,
         `• Company: ${company}`,
         `• Phone: ${phone}`,
@@ -1143,18 +1870,52 @@
         `• Requirement: ${details}`
       ].join('\n');
 
-    const url = buildWhatsAppUrl(waMessage);
+      const url = buildWhatsAppUrl(waMessage);
+      recordWhatsappInquiry({
+        id: refId,
+        source: 'contact-form',
+        category,
+        subject: `Corporate Enquiry: ${category}`,
+        buyer: { name, company, phone, notes: details },
+        items: [],
+        messageText: waMessage,
+        whatsappUrl: url
+      });
+
       window.open(url, '_blank', 'noopener,noreferrer');
 
       els.contactFormFeedback.classList.remove('is-error');
       els.contactFormFeedback.innerHTML =
-        `Your enquiry is formatted for WhatsApp! If a new tab did not open automatically, <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">click here to send via WhatsApp</a>.`;
+        `Your enquiry (<strong>${escapeHtml(refId)}</strong> &bull; Status: Submitted) is formatted for WhatsApp! <a href="#inquiry-status" style="text-decoration: underline;">Track Status &darr;</a> &bull; <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer" style="text-decoration: underline;">Open WhatsApp &rarr;</a>`;
       els.contactFormFeedback.classList.add('is-success');
     });
   }
 
+  function initGeneralWhatsappLogging() {
+    const ctas = [
+      { el: els.headerWhatsappBtn, source: 'header-whatsapp' },
+      { el: els.heroWhatsappBtn, source: 'hero-whatsapp' },
+      { el: els.contactDirectWhatsappBtn, source: 'contact-direct-whatsapp' },
+      { el: els.floatingWhatsappBtn, source: 'floating-whatsapp' }
+    ];
+    ctas.forEach(({ el, source }) => {
+      if (!el) return;
+      el.addEventListener('click', () => {
+        if (isEditorPreview) return;
+        const fullBrand = `${getCompany().name || ''} ${getCompany().nameAccent || ''}`.replace(/\s+/g, ' ').trim();
+        const msg = `Hello ${fullBrand || 'Sales'} Desk, I would like to discuss B2B industrial equipment pricing and availability.`;
+        recordWhatsappInquiry({
+          source,
+          subject: `Direct WhatsApp (${source.replace('-whatsapp', '')})`,
+          messageText: msg,
+          whatsappUrl: el.href || buildWhatsAppUrl(msg)
+        });
+      });
+    });
+  }
+
   /* --------------------------------------------------------------------------
-     Right-Side Login Drawer (B2B Buyer Profile + Admin Portal Login)
+     Right-Side Login Drawer (B2B Buyer Profile)
      -------------------------------------------------------------------------- */
   function loadBuyerProfile() {
     try {
@@ -1167,55 +1928,59 @@
     }
   }
 
-  function applyBuyerAutoFill(profile) {
+  function applyBuyerAutoFill(profile, forceOverwrite = false) {
     if (!profile) return;
-    if (els.rfqCompanyName && !els.rfqCompanyName.value.trim()) {
+    if (els.rfqContactName && (forceOverwrite || !els.rfqContactName.value.trim())) {
+      els.rfqContactName.value = profile.name || '';
+    }
+    if (els.rfqCompanyName && (forceOverwrite || !els.rfqCompanyName.value.trim())) {
       els.rfqCompanyName.value = profile.company || '';
+    }
+    if (els.rfqBuyerPhone && (forceOverwrite || !els.rfqBuyerPhone.value.trim())) {
+      els.rfqBuyerPhone.value = profile.phone || '';
     }
     const inqName = document.getElementById('inqName');
     const inqCompany = document.getElementById('inqCompany');
     const inqPhone = document.getElementById('inqPhone');
-    if (inqName && !inqName.value.trim()) inqName.value = profile.name || '';
-    if (inqCompany && !inqCompany.value.trim()) inqCompany.value = profile.company || '';
-    if (inqPhone && !inqPhone.value.trim()) inqPhone.value = profile.phone || '';
+    if (inqName && (forceOverwrite || !inqName.value.trim())) inqName.value = profile.name || '';
+    if (inqCompany && (forceOverwrite || !inqCompany.value.trim())) inqCompany.value = profile.company || '';
+    if (inqPhone && (forceOverwrite || !inqPhone.value.trim())) inqPhone.value = profile.phone || '';
+    updateRfqSummaryAndPreview();
   }
 
-  function refreshLoginUiState(adminInfo = null) {
+  function refreshLoginUiState(forceAutofill = false) {
     const buyer = loadBuyerProfile();
-    if (buyer) applyBuyerAutoFill(buyer);
+    if (buyer) applyBuyerAutoFill(buyer, forceAutofill);
 
     if (els.drawerBuyerActiveCard && els.drawerBuyerForm) {
       if (buyer) {
         els.drawerBuyerForm.style.display = 'none';
+        if (els.drawerEditProfileForm) els.drawerEditProfileForm.style.display = 'none';
         els.drawerBuyerActiveCard.style.display = 'block';
         if (els.drawerBuyerActiveName) els.drawerBuyerActiveName.textContent = buyer.name;
-        if (els.drawerBuyerActiveMeta) {
-          els.drawerBuyerActiveMeta.textContent = [buyer.company, buyer.phone, buyer.email]
-            .filter(Boolean)
-            .join(' • ');
+        if (els.drawerBuyerInfoRows) {
+          const tenure = buyer.connectedSince ? calculateClientTenure(buyer.connectedSince) : null;
+          els.drawerBuyerInfoRows.innerHTML = `
+            <div><span>Full Name</span><strong>${escapeHtml(buyer.name || '-')}</strong></div>
+            <div><span>Company / Plant</span><strong>${escapeHtml(buyer.company || '-')}</strong></div>
+            <div><span>Phone / WhatsApp</span><strong>${escapeHtml(buyer.phone || '-')}</strong></div>
+            <div><span>Work Email</span><strong>${escapeHtml(buyer.email || 'Not added')}</strong></div>
+            <div><span>Account Tier</span><strong>${escapeHtml(formatPublicCustomerCategory(buyer.customerCategory || 'new-customer'))}</strong></div>
+            ${tenure ? `<div><span>Connected Tenure</span><strong>${escapeHtml(tenure.formatted)}</strong></div>` : ''}
+          `;
         }
       } else {
         els.drawerBuyerForm.style.display = 'block';
         els.drawerBuyerActiveCard.style.display = 'none';
-      }
-    }
-
-    if (adminInfo && adminInfo.authenticated && els.drawerAdminActiveCard && els.drawerAdminForm) {
-      els.drawerAdminForm.style.display = 'none';
-      els.drawerAdminActiveCard.style.display = 'block';
-      if (els.drawerAdminActiveUser) {
-        els.drawerAdminActiveUser.textContent = `Signed in as ${adminInfo.username || 'admin'}`;
+        if (els.drawerEditProfileForm) els.drawerEditProfileForm.style.display = 'none';
       }
     }
 
     if (els.openLoginDrawerBtn && els.headerLoginLabel) {
-      if (adminInfo && adminInfo.authenticated) {
-        els.openLoginDrawerBtn.classList.add('is-signed-in');
-        els.headerLoginLabel.textContent = 'Admin';
-      } else if (buyer) {
+      if (buyer) {
         els.openLoginDrawerBtn.classList.add('is-signed-in');
         const firstName = buyer.name.trim().split(/\s+/)[0] || 'Account';
-        els.headerLoginLabel.textContent = firstName.length > 12 ? `${firstName.slice(0, 11)}…` : firstName;
+        els.headerLoginLabel.textContent = firstName.length > 11 ? `${firstName.slice(0, 10)}…` : firstName;
       } else {
         els.openLoginDrawerBtn.classList.remove('is-signed-in');
         els.headerLoginLabel.textContent = 'Login';
@@ -1223,15 +1988,9 @@
     }
   }
 
-  function openLoginDrawer(defaultTab = 'buyer') {
+  function openLoginDrawer() {
     if (!els.loginDrawerBackdrop) return;
-    document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
-      const active = btn.getAttribute('data-drawer-tab') === defaultTab;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', String(active));
-    });
-    if (els.drawerBuyerPane) els.drawerBuyerPane.classList.toggle('is-active', defaultTab === 'buyer');
-    if (els.drawerAdminPane) els.drawerAdminPane.classList.toggle('is-active', defaultTab === 'admin');
+    refreshLoginUiState();
     els.loginDrawerBackdrop.classList.add('is-open');
     document.body.style.overflow = 'hidden';
   }
@@ -1246,13 +2005,13 @@
     if (!els.loginDrawerBackdrop) return;
 
     if (els.openLoginDrawerBtn) {
-      els.openLoginDrawerBtn.addEventListener('click', () => openLoginDrawer('buyer'));
+      els.openLoginDrawerBtn.addEventListener('click', openLoginDrawer);
     }
     if (els.mobileLoginTriggerBtn) {
       els.mobileLoginTriggerBtn.addEventListener('click', () => {
         if (els.mobileNavDrawer) els.mobileNavDrawer.classList.remove('is-open');
         if (els.mobileMenuToggle) els.mobileMenuToggle.setAttribute('aria-expanded', 'false');
-        openLoginDrawer('buyer');
+        openLoginDrawer();
       });
     }
     if (els.loginDrawerCloseBtn) {
@@ -1262,30 +2021,8 @@
       if (e.target === els.loginDrawerBackdrop) closeLoginDrawer();
     });
 
-    document.querySelectorAll('[data-drawer-tab]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const tab = btn.getAttribute('data-drawer-tab');
-        document.querySelectorAll('[data-drawer-tab]').forEach((b) => {
-          const active = b === btn;
-          b.classList.toggle('is-active', active);
-          b.setAttribute('aria-selected', String(active));
-        });
-        if (els.drawerBuyerPane) els.drawerBuyerPane.classList.toggle('is-active', tab === 'buyer');
-        if (els.drawerAdminPane) els.drawerAdminPane.classList.toggle('is-active', tab === 'admin');
-      });
-    });
-
-    if (els.drawerPwdToggleBtn && els.drawerAdminPassword) {
-      els.drawerPwdToggleBtn.addEventListener('click', () => {
-        const isPwd = els.drawerAdminPassword.type === 'password';
-        els.drawerAdminPassword.type = isPwd ? 'text' : 'password';
-        els.drawerPwdToggleBtn.setAttribute('aria-pressed', String(isPwd));
-        els.drawerPwdToggleBtn.setAttribute('aria-label', isPwd ? 'Hide password' : 'Show password');
-      });
-    }
-
     if (els.drawerBuyerForm) {
-      els.drawerBuyerForm.addEventListener('submit', (e) => {
+      els.drawerBuyerForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = document.getElementById('drawerBuyerName').value.trim();
         const company = document.getElementById('drawerBuyerCompany').value.trim();
@@ -1300,19 +2037,101 @@
           return;
         }
 
+        const buyerProfile = { name, company, phone, email, signedInAt: new Date().toISOString() };
         try {
-          localStorage.setItem(
-            BUYER_STORAGE_KEY,
-            JSON.stringify({ name, company, phone, email, signedInAt: new Date().toISOString() })
-          );
-        } catch {
-          // ignore
-        }
+          localStorage.setItem(BUYER_STORAGE_KEY, JSON.stringify(buyerProfile));
+        } catch {}
         if (els.drawerBuyerFeedback) {
           els.drawerBuyerFeedback.className = 'form-feedback is-success';
-          els.drawerBuyerFeedback.textContent = 'Buyer profile active! Company details synced for RFQ.';
+          els.drawerBuyerFeedback.textContent = 'Signed in! Login information active.';
         }
-        refreshLoginUiState();
+        refreshLoginUiState(true);
+        await syncBuyerToServer(buyerProfile, { source: 'header-drawer' });
+        refreshLoginUiState(true);
+        refreshPublicInquiryStatuses();
+      });
+    }
+
+    if (els.drawerEditProfileBtn) {
+      els.drawerEditProfileBtn.addEventListener('click', () => {
+        const cur = loadBuyerProfile();
+        if (!cur || !els.drawerEditProfileForm) return;
+        if (els.editBuyerName) els.editBuyerName.value = cur.name || '';
+        if (els.editBuyerCompany) els.editBuyerCompany.value = cur.company || '';
+        if (els.editBuyerPhone) els.editBuyerPhone.value = cur.phone || '';
+        if (els.editBuyerEmail) els.editBuyerEmail.value = cur.email || '';
+        if (els.drawerEditFeedback) {
+          els.drawerEditFeedback.className = 'form-feedback';
+          els.drawerEditFeedback.textContent = '';
+        }
+        els.drawerBuyerActiveCard.style.display = 'none';
+        els.drawerEditProfileForm.style.display = 'block';
+      });
+    }
+
+    if (els.drawerCancelEditBtn) {
+      els.drawerCancelEditBtn.addEventListener('click', () => {
+        if (els.drawerEditProfileForm) els.drawerEditProfileForm.style.display = 'none';
+        if (els.drawerBuyerActiveCard) els.drawerBuyerActiveCard.style.display = 'block';
+      });
+    }
+
+    if (els.drawerEditProfileForm) {
+      els.drawerEditProfileForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const prev = loadBuyerProfile() || {};
+        const name = els.editBuyerName ? els.editBuyerName.value.trim() : '';
+        const company = els.editBuyerCompany ? els.editBuyerCompany.value.trim() : '';
+        const phone = els.editBuyerPhone ? els.editBuyerPhone.value.trim() : '';
+        const email = els.editBuyerEmail ? els.editBuyerEmail.value.trim() : '';
+
+        if (!name || !company || !phone) {
+          if (els.drawerEditFeedback) {
+            els.drawerEditFeedback.className = 'form-feedback is-error';
+            els.drawerEditFeedback.textContent = 'Name, company, and phone are required.';
+          }
+          return;
+        }
+
+        const updated = {
+          ...prev,
+          name,
+          company,
+          phone,
+          email,
+          updatedAt: new Date().toISOString()
+        };
+        try {
+          localStorage.setItem(BUYER_STORAGE_KEY, JSON.stringify(updated));
+        } catch {}
+
+        await syncBuyerToServer(updated, {
+          id: prev.customerId || '',
+          previousPhone: prev.phone || '',
+          previousEmail: prev.email || '',
+          isProfileUpdate: true,
+          source: 'header-drawer-edit'
+        });
+
+        refreshLoginUiState(true);
+        if (els.drawerBuyerFeedbackTop) {
+          els.drawerBuyerFeedbackTop.className = 'form-feedback is-success';
+          els.drawerBuyerFeedbackTop.textContent = 'Login information updated & synced!';
+          setTimeout(() => {
+            if (els.drawerBuyerFeedbackTop) {
+              els.drawerBuyerFeedbackTop.className = 'form-feedback';
+              els.drawerBuyerFeedbackTop.textContent = '';
+            }
+          }, 3500);
+        }
+        refreshPublicInquiryStatuses();
+      });
+    }
+
+    if (els.drawerTrackStatusBtn) {
+      els.drawerTrackStatusBtn.addEventListener('click', () => {
+        closeLoginDrawer();
+        openStatusDrawer();
       });
     }
 
@@ -1320,82 +2139,77 @@
       els.drawerBuyerSignOutBtn.addEventListener('click', () => {
         try {
           localStorage.removeItem(BUYER_STORAGE_KEY);
-        } catch {
-          // ignore
-        }
+        } catch {}
         if (els.drawerBuyerFeedback) {
           els.drawerBuyerFeedback.className = 'form-feedback';
           els.drawerBuyerFeedback.textContent = '';
         }
         refreshLoginUiState();
-      });
-    }
-
-    if (els.drawerAdminForm) {
-      els.drawerAdminForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (els.drawerAdminFeedback) {
-          els.drawerAdminFeedback.className = 'form-feedback';
-          els.drawerAdminFeedback.textContent = '';
-        }
-        const username = els.drawerAdminUsername.value.trim();
-        const password = els.drawerAdminPassword.value;
-        if (!username || !password) return;
-
-        els.drawerAdminSubmitBtn.disabled = true;
-        els.drawerAdminSubmitBtn.textContent = 'Signing in...';
-
-        try {
-          const resp = await fetch('/api/login', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ username, password })
-          });
-          const data = await resp.json().catch(() => ({}));
-          if (!resp.ok) {
-            throw new Error(data.error || `Sign in failed (${resp.status})`);
-          }
-          if (els.drawerAdminFeedback) {
-            els.drawerAdminFeedback.className = 'form-feedback is-success';
-            els.drawerAdminFeedback.textContent = 'Authenticated! Redirecting to Visual Studio...';
-          }
-          window.location.href = 'admin.html';
-        } catch (err) {
-          if (els.drawerAdminFeedback) {
-            els.drawerAdminFeedback.className = 'form-feedback is-error';
-            els.drawerAdminFeedback.textContent =
-              err.message || 'Unable to reach admin authentication API.';
-          }
-        } finally {
-          els.drawerAdminSubmitBtn.disabled = false;
-          els.drawerAdminSubmitBtn.textContent = 'Sign In to Admin Studio';
-        }
-      });
-    }
-
-    if (els.drawerAdminLogoutBtn) {
-      els.drawerAdminLogoutBtn.addEventListener('click', async () => {
-        try {
-          await fetch('/api/logout', { method: 'POST', credentials: 'same-origin', body: '{}' });
-        } catch {
-          // ignore
-        }
-        if (els.drawerAdminActiveCard) els.drawerAdminActiveCard.style.display = 'none';
-        if (els.drawerAdminForm) els.drawerAdminForm.style.display = 'block';
-        refreshLoginUiState({ authenticated: false });
+        refreshPublicInquiryStatuses();
       });
     }
 
     refreshLoginUiState();
-    if (!isEditorPreview && window.location.protocol !== 'file:') {
-      fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data && data.authenticated) refreshLoginUiState(data);
-        })
-        .catch(() => {});
+  }
+
+  /* --------------------------------------------------------------------------
+     Right-Side Slide-Out Inquiry Status Drawer
+     -------------------------------------------------------------------------- */
+  function openStatusDrawer() {
+    if (!els.statusDrawerBackdrop) return;
+    els.statusDrawerBackdrop.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+    refreshPublicInquiryStatuses(els.drawerStatusLookupInput ? els.drawerStatusLookupInput.value : '', 'drawer');
+  }
+
+  function closeStatusDrawer() {
+    if (!els.statusDrawerBackdrop) return;
+    els.statusDrawerBackdrop.classList.remove('is-open');
+    document.body.style.overflow = '';
+  }
+
+  function initStatusDrawer() {
+    if (!els.statusDrawerBackdrop) return;
+
+    if (els.openStatusDrawerBtn) {
+      els.openStatusDrawerBtn.addEventListener('click', openStatusDrawer);
     }
+    if (els.mobileStatusTriggerBtn) {
+      els.mobileStatusTriggerBtn.addEventListener('click', () => {
+        if (els.mobileNavDrawer) els.mobileNavDrawer.classList.remove('is-open');
+        if (els.mobileMenuToggle) els.mobileMenuToggle.setAttribute('aria-expanded', 'false');
+        openStatusDrawer();
+      });
+    }
+    if (els.statusDrawerCloseBtn) {
+      els.statusDrawerCloseBtn.addEventListener('click', closeStatusDrawer);
+    }
+    els.statusDrawerBackdrop.addEventListener('click', (e) => {
+      if (e.target === els.statusDrawerBackdrop) closeStatusDrawer();
+    });
+
+    if (els.drawerStatusLookupForm) {
+      els.drawerStatusLookupForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        refreshPublicInquiryStatuses(
+          els.drawerStatusLookupInput ? els.drawerStatusLookupInput.value : '',
+          'drawer'
+        );
+      });
+    }
+
+    if (els.drawerStatusRefreshBtn) {
+      els.drawerStatusRefreshBtn.addEventListener('click', () => {
+        if (els.drawerStatusLookupInput) els.drawerStatusLookupInput.value = '';
+        refreshPublicInquiryStatuses('', 'drawer');
+      });
+    }
+
+    [els.drawerJumpToStatusSection, els.drawerFooterJumpStatus].forEach((link) => {
+      if (link) {
+        link.addEventListener('click', closeStatusDrawer);
+      }
+    });
   }
 
   function initImageFallbacks() {
@@ -1419,44 +2233,65 @@
     );
   }
 
-  function initRevealAnimations() {
+  let revealObserver = null;
+  const supportsViewTimeline =
+    typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline', 'view()');
+
+  function revealVisibleInViewport() {
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    document.querySelectorAll('.reveal:not(.is-visible)').forEach((el) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.top <= vh + 40) {
+        el.classList.add('is-visible');
+      }
+    });
+  }
+
+  function observeDynamicReveals() {
     const revealEls = Array.from(document.querySelectorAll('.reveal'));
     if (isEditorPreview || !('IntersectionObserver' in window)) {
       revealEls.forEach((el) => el.classList.add('is-visible'));
       return;
     }
 
+    revealEls.forEach((el) => {
+      if (supportsViewTimeline && el.classList.contains('bento-fade')) {
+        el.classList.add('is-visible');
+        return;
+      }
+      if (!el.classList.contains('is-visible') && revealObserver) {
+        revealObserver.observe(el);
+      }
+    });
+    revealVisibleInViewport();
+  }
+
+  function initRevealAnimations() {
+    if (!supportsViewTimeline) {
+      document.documentElement.classList.add('no-view-timeline');
+    }
+    if (isEditorPreview || !('IntersectionObserver' in window)) {
+      document.querySelectorAll('.reveal').forEach((el) => el.classList.add('is-visible'));
+      return;
+    }
+
     document.documentElement.classList.add('js-reveal');
 
-    const revealVisibleInViewport = () => {
-      const vh = window.innerHeight || document.documentElement.clientHeight;
-      revealEls.forEach((el) => {
-        if (el.classList.contains('is-visible')) return;
-        const rect = el.getBoundingClientRect();
-        if (rect.top <= vh + 40) {
-          el.classList.add('is-visible');
-        }
-      });
-    };
-
-    const observer = new IntersectionObserver(
+    revealObserver = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight) {
             entry.target.classList.add('is-visible');
-            observer.unobserve(entry.target);
+            revealObserver.unobserve(entry.target);
           }
         });
       },
       { threshold: 0.02, rootMargin: '0px 0px -10px 0px' }
     );
 
-    revealEls.forEach((el) => observer.observe(el));
-    revealVisibleInViewport();
+    observeDynamicReveals();
     window.addEventListener('scroll', revealVisibleInViewport, { passive: true });
-    setTimeout(() => {
-      revealVisibleInViewport();
-    }, 600);
+    setTimeout(revealVisibleInViewport, 600);
   }
 
   /* --------------------------------------------------------------------------
@@ -1489,12 +2324,13 @@
     document.addEventListener(
       'click',
       (e) => {
-        // Allow interactive UI controls inside preview (mobile menu toggle, dropdown categories, filter pills)
+        // Allow interactive UI controls inside preview (mobile menu toggle, dropdown categories, filter pills, accordions)
         if (
           e.target.closest('#mobileMenuToggle') ||
           e.target.closest('.dropdown-cat-link') ||
           e.target.closest('.filter-pill') ||
-          e.target.closest('.sidebar-cat-btn')
+          e.target.closest('.sidebar-cat-btn') ||
+          e.target.closest('.product-accordion-trigger')
         ) {
           return;
         }
@@ -1577,17 +2413,45 @@
      -------------------------------------------------------------------------- */
   async function init() {
     initImageFallbacks();
-    await loadPersistentContent();
     initHeaderBehaviors();
     initSearch();
     initSpecModal();
     initRfqDrawer();
+    initStatusDrawer();
     initLoginDrawer();
     initContactForm();
-    initRevealAnimations();
-    hydrateAll();
+    initGeneralWhatsappLogging();
+
+    // 1. Instant synchronous paint from localStorage cache (eliminates flash of default data/layout)
+    const cached = !isEditorPreview ? readCachedSiteContent() : null;
+    let renderedSig = '';
+    if (cached) {
+      state.content = cached;
+      renderedSig = JSON.stringify(cached);
+      hydrateAll();
+      initInquiryStatusTracker();
+      initRevealAnimations();
+      finishInitialPaint();
+    }
+
+    // 2. Background / first-visit hydration from <head> speculative prefetch or /api/content
+    const fetchedFresh = await loadPersistentContent();
+    if (!cached) {
+      hydrateAll();
+      initInquiryStatusTracker();
+      initRevealAnimations();
+      finishInitialPaint();
+    } else if (fetchedFresh && JSON.stringify(state.content) !== renderedSig) {
+      hydrateAll();
+      observeDynamicReveals();
+    }
+
     initEditorBridge();
   }
 
-  document.addEventListener('DOMContentLoaded', init);
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();

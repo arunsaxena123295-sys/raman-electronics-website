@@ -15,6 +15,8 @@ const crypto = require('node:crypto');
 
 const COOKIE_NAME = 'vg_admin_session';
 const KV_CONTENT_KEY = 'site:content';
+const KV_INQUIRIES_KEY = 'site:inquiries';
+const KV_BUYERS_KEY = 'site:buyers';
 const MAX_BODY_BYTES = Math.floor(4.4 * 1024 * 1024);
 const MAX_UPLOAD_BYTES = Math.floor(2.5 * 1024 * 1024);
 const DEFAULT_GITHUB_REPO = 'arunsaxena123295-sys/raman-electronics-website';
@@ -497,10 +499,10 @@ async function runGithubDiagnostics() {
 /* --------------------------------------------------------------------------
    Helpers
    -------------------------------------------------------------------------- */
-function readStaticContent() {
+function readStaticFile(relPath) {
   const candidates = [
-    path.join(process.cwd(), 'data', 'site-content.json'),
-    path.resolve(__dirname, '..', 'data', 'site-content.json')
+    path.join(process.cwd(), ...relPath.split('/')),
+    path.resolve(__dirname, '..', ...relPath.split('/'))
   ];
   for (const filePath of candidates) {
     if (fs.existsSync(filePath)) {
@@ -508,6 +510,266 @@ function readStaticContent() {
     }
   }
   return null;
+}
+
+function readStaticContent() {
+  return readStaticFile('data/site-content.json');
+}
+
+function sanitizeInquiryStr(val, maxLen = 400) {
+  return String(val ?? '').trim().slice(0, maxLen);
+}
+
+const ALLOWED_CUSTOMER_CATS = new Set([
+  'new-customer',
+  'months-with-us',
+  '1-year',
+  '3-years',
+  '5-years-vip',
+  'dealer'
+]);
+const ALLOWED_LEAD_STAGES = new Set(['none', 'standard', 'warm', 'hot', 'qualified', 'converted']);
+
+function getDateOnlyString(val, fallbackIso = '') {
+  const raw = String(val ?? '').trim();
+  const m = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const fb = String(fallbackIso || '').trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  if (fb) return fb[1];
+  return new Date().toISOString().slice(0, 10);
+}
+
+function calculateTenureBreakdown(connectedSinceRaw) {
+  const dateOnly = getDateOnlyString(connectedSinceRaw, '');
+  const parts = dateOnly.split('-').map((n) => parseInt(n, 10));
+  const sy = parts[0];
+  const sm = parts[1];
+  const sd = parts[2];
+  const now = new Date();
+  const ey = now.getFullYear();
+  const em = now.getMonth() + 1;
+  const ed = now.getDate();
+
+  if (Date.UTC(sy, sm - 1, sd) >= Date.UTC(ey, em - 1, ed)) {
+    return {
+      connectedSince: dateOnly,
+      years: 0,
+      months: 0,
+      days: 0,
+      totalDays: 0,
+      formatted: '0 Yrs, 0 Mos, 0 Days'
+    };
+  }
+
+  let years = ey - sy;
+  let months = em - sm;
+  let days = ed - sd;
+  if (days < 0) {
+    days += new Date(ey, em - 1, 0).getDate();
+    months -= 1;
+    if (days < 0) {
+      days += new Date(ey, em - 2, 0).getDate();
+      months -= 1;
+    }
+  }
+  if (months < 0) {
+    months += 12;
+    years -= 1;
+  }
+  if (years < 0) {
+    years = 0;
+    months = 0;
+    days = 0;
+  }
+  const totalDays = Math.max(0, Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000));
+  const formatted = `${years} Yr${years === 1 ? '' : 's'}, ${months} Mo${months === 1 ? '' : 's'}, ${days} Day${days === 1 ? '' : 's'}`;
+  return { connectedSince: dateOnly, years, months, days, totalDays, formatted };
+}
+
+function toPublicInquiryStatus(inq, buyersList = []) {
+  const bObj = (inq && inq.buyer) || {};
+  const pKey = normalizePhoneKey(bObj.phone);
+  const bEmail = String(bObj.email || '').trim().toLowerCase();
+  let matchedBuyer = inq && inq.customerId ? buyersList.find((c) => c && c.id === inq.customerId) : null;
+  if (!matchedBuyer && (pKey || bEmail)) {
+    matchedBuyer = buyersList.find((c) => {
+      if (!c) return false;
+      const cp = normalizePhoneKey(c.phone);
+      const ce = String(c.email || '').trim().toLowerCase();
+      return (pKey && cp === pKey) || (bEmail && ce === bEmail);
+    });
+  }
+  const connSince = getDateOnlyString(
+    (inq && inq.connectedSince) || (matchedBuyer && (matchedBuyer.connectedSince || matchedBuyer.firstLoginAt)),
+    inq && inq.createdAt
+  );
+  const tenure = calculateTenureBreakdown(connSince);
+  const st = (inq && inq.status) || 'new';
+  const statusLabels = { new: 'Submitted', 'in-progress': 'Reviewing', quoted: 'Quoted', closed: 'Completed' };
+  return {
+    id: String((inq && inq.id) || ''),
+    status: st,
+    statusLabel: statusLabels[st] || 'Submitted',
+    createdAt: String((inq && inq.createdAt) || ''),
+    updatedAt: String((inq && (inq.updatedAt || inq.createdAt)) || ''),
+    source: String((inq && inq.source) || 'whatsapp'),
+    subject: String((inq && inq.subject) || ''),
+    category: String((inq && inq.category) || ''),
+    totalSkus: Number((inq && inq.totalSkus) || 0),
+    totalUnits: Number((inq && inq.totalUnits) || 0),
+    items: Array.isArray(inq && inq.items) ? inq.items : [],
+    buyerName: String(bObj.name || ''),
+    buyerCompany: String(bObj.company || ''),
+    customerCategory: String((inq && inq.customerCategory) || (matchedBuyer && matchedBuyer.customerCategory) || 'new-customer'),
+    connectedSince: connSince,
+    tenure,
+    messagesSentCount: Array.isArray(inq && inq.messageHistory) ? inq.messageHistory.length : 0,
+    whatsappUrl: String((inq && inq.whatsappUrl) || '')
+  };
+}
+
+function normalizePhoneKey(raw) {
+  let digits = String(raw || '').replace(/[^\d]/g, '');
+  if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.length > 10) return digits.slice(-10);
+  return digits;
+}
+
+function sanitizeMessageEntry(msgObj, sentBy = 'admin') {
+  const skus = Array.isArray(msgObj && msgObj.catalogSkus)
+    ? msgObj.catalogSkus.slice(0, 50).map((s) => sanitizeInquiryStr(s, 60)).filter(Boolean)
+    : [];
+  return {
+    id: `MSG-${Date.now()}-${crypto.randomUUID().slice(0, 4)}`,
+    sentAt: new Date().toISOString(),
+    sentBy: sanitizeInquiryStr(sentBy, 80) || 'admin',
+    toPhone: sanitizeInquiryStr(msgObj && msgObj.toPhone, 60),
+    text: sanitizeInquiryStr(msgObj && msgObj.text, 4000),
+    catalogSkus: skus
+  };
+}
+
+function normalizeInquiryPayload(payload) {
+  const buyer = payload && typeof payload.buyer === 'object' && payload.buyer ? payload.buyer : {};
+  const rawItems = Array.isArray(payload && payload.items) ? payload.items : [];
+  const items = rawItems.slice(0, 100).map((it) => {
+    const qtyNum = parseInt(String((it && it.qty) ?? '1'), 10);
+    return {
+      id: sanitizeInquiryStr(it && it.id, 80),
+      sku: sanitizeInquiryStr(it && it.sku, 60),
+      name: sanitizeInquiryStr(it && it.name, 200),
+      categoryName: sanitizeInquiryStr(it && it.categoryName, 120),
+      qty: Number.isFinite(qtyNum) && qtyNum >= 1 ? qtyNum : 1
+    };
+  });
+  const totalSkus = items.length;
+  const totalUnits = items.reduce((acc, it) => acc + it.qty, 0);
+  const rawWaUrl = sanitizeInquiryStr(payload && payload.whatsappUrl, 4000);
+  const whatsappUrl = /^https:\/\/(wa\.me|api\.whatsapp\.com)\//.test(rawWaUrl) ? rawWaUrl : '';
+
+  const createdAt = sanitizeInquiryStr(payload && payload.createdAt, 64) || new Date().toISOString();
+  const connectedSince = getDateOnlyString(payload && payload.connectedSince, createdAt);
+
+  return {
+    id: sanitizeInquiryStr(payload && payload.id, 64) || `INQ-${Date.now()}-${crypto.randomUUID().slice(0, 6)}`,
+    createdAt,
+    updatedAt: createdAt,
+    connectedSince,
+    source: sanitizeInquiryStr(payload && payload.source, 40) || 'quote-drawer',
+    status: 'new',
+    isLead: false,
+    leadStage: 'none',
+    customerCategory: 'new-customer',
+    yearsWithUs: '0',
+    customerId: '',
+    buyer: {
+      name: sanitizeInquiryStr(buyer.name, 120),
+      company: sanitizeInquiryStr(buyer.company, 160),
+      phone: sanitizeInquiryStr(buyer.phone, 60),
+      email: sanitizeInquiryStr(buyer.email, 120),
+      notes: sanitizeInquiryStr(buyer.notes, 500)
+    },
+    items,
+    totalSkus,
+    totalUnits,
+    category: sanitizeInquiryStr(payload && payload.category, 120),
+    subject: sanitizeInquiryStr(payload && payload.subject, 200),
+    messageText: sanitizeInquiryStr(payload && payload.messageText, 4000),
+    whatsappUrl,
+    adminNotes: '',
+    messageHistory: []
+  };
+}
+
+async function readJsonArrayFromBackends(kvKey, githubPath) {
+  if (getRedisConfig()) {
+    try {
+      const stored = await redisGet(kvKey);
+      if (stored) {
+        const parsed = typeof stored === 'string' ? JSON.parse(stored) : stored;
+        if (Array.isArray(parsed)) return { list: parsed, source: 'redis' };
+      }
+    } catch (err) {
+      console.error(`Failed reading ${kvKey} from Redis:`, err);
+    }
+  }
+  if (getGithubConfig()) {
+    try {
+      const ghFile = await githubGetFile(githubPath);
+      if (ghFile && ghFile.text) {
+        const parsed = JSON.parse(ghFile.text);
+        if (Array.isArray(parsed)) return { list: parsed, source: 'github' };
+      }
+    } catch (err) {
+      console.error(`Failed reading ${githubPath} from GitHub:`, err);
+    }
+  }
+  const raw = readStaticFile(githubPath);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return { list: parsed, source: 'static' };
+    } catch {
+      // ignore invalid static json
+    }
+  }
+  return { list: [], source: 'static' };
+}
+
+async function writeJsonArrayToBackends(kvKey, githubPath, list, commitLabel) {
+  const hasRedis = Boolean(getRedisConfig());
+  const hasGithub = Boolean(getGithubConfig());
+  if (!hasRedis && !hasGithub) return [];
+
+  const serialized = JSON.stringify(list);
+  const backends = [];
+  if (hasRedis) {
+    await redisSet(kvKey, serialized);
+    backends.push('redis');
+  }
+  if (hasGithub) {
+    await githubPutFile(githubPath, Buffer.from(serialized, 'utf8'), commitLabel);
+    backends.push('github');
+  }
+  return backends;
+}
+
+async function readInquiriesFromBackends() {
+  const res = await readJsonArrayFromBackends(KV_INQUIRIES_KEY, 'data/inquiries.json');
+  return { inquiries: res.list, source: res.source };
+}
+
+async function writeInquiriesToBackends(inquiries, commitLabel) {
+  return writeJsonArrayToBackends(KV_INQUIRIES_KEY, 'data/inquiries.json', inquiries, commitLabel);
+}
+
+async function readBuyersFromBackends() {
+  const res = await readJsonArrayFromBackends(KV_BUYERS_KEY, 'data/buyers.json');
+  return { buyers: res.list, source: res.source };
+}
+
+async function writeBuyersToBackends(buyers, commitLabel) {
+  return writeJsonArrayToBackends(KV_BUYERS_KEY, 'data/buyers.json', buyers, commitLabel);
 }
 
 async function readRequestText(req, maxBytes = MAX_BODY_BYTES) {
@@ -665,6 +927,364 @@ module.exports = async (req, res) => {
         backends.push('github');
       }
       return sendJson(res, 200, { ok: true, savedAt: new Date().toISOString(), backends });
+    }
+
+    // 2a-public. GET /api/inquiry-status (Public safe inquiry status lookup by id or phone)
+    if (route === 'inquiry-status' && method === 'GET') {
+      const qId = sanitizeInquiryStr(urlObj.searchParams.get('id'), 64);
+      const qPhone = normalizePhoneKey(urlObj.searchParams.get('phone'));
+      if (!qId && !qPhone) {
+        return sendJson(res, 200, { inquiries: [], message: 'Provide inquiry ID or phone number' });
+      }
+      const [{ inquiries }, { buyers }] = await Promise.all([readInquiriesFromBackends(), readBuyersFromBackends()]);
+      const matched = inquiries
+        .filter((item) => {
+          if (!item) return false;
+          const idHit = qId && String(item.id || '').toLowerCase() === qId.toLowerCase();
+          const iPhone = normalizePhoneKey(item.buyer && item.buyer.phone);
+          const phoneHit = qPhone && qPhone.length >= 7 && iPhone === qPhone;
+          return Boolean(idHit || phoneHit);
+        })
+        .map((item) => toPublicInquiryStatus(item, buyers));
+      return sendJson(res, 200, { inquiries: matched });
+    }
+
+    // 2b. GET /api/inquiries (Admin view all WhatsApp inquiries)
+    if (route === 'inquiries' && method === 'GET') {
+      const sess = verifySessionToken(req);
+      if (!sess) return sendJson(res, 401, { error: 'Authentication required' });
+      const { inquiries, source } = await readInquiriesFromBackends();
+      const storageConfigured = Boolean(getRedisConfig() || getGithubConfig());
+      return sendJson(res, 200, { inquiries, source, storageConfigured });
+    }
+
+    // 2c. POST /api/inquiries (Record visitor WhatsApp inquiry with customer matching)
+    if (route === 'inquiries' && method === 'POST') {
+      const bodyText = await readRequestText(req, 262144);
+      let payload;
+      try {
+        payload = JSON.parse(bodyText || '{}');
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid JSON payload' });
+      }
+      const entry = normalizeInquiryPayload(payload);
+      const phoneKey = normalizePhoneKey(entry.buyer.phone);
+      const emailKey = entry.buyer.email.toLowerCase();
+
+      const [{ inquiries }, { buyers }] = await Promise.all([readInquiriesFromBackends(), readBuyersFromBackends()]);
+      const matchedBuyer = (phoneKey || emailKey)
+        ? buyers.find((b) => {
+            if (!b) return false;
+            const bp = normalizePhoneKey(b.phone);
+            const be = String(b.email || '').trim().toLowerCase();
+            return (phoneKey && bp === phoneKey) || (emailKey && be === emailKey);
+          })
+        : null;
+      if (matchedBuyer) {
+        entry.customerId = String(matchedBuyer.id || '');
+        if (matchedBuyer.customerCategory && ALLOWED_CUSTOMER_CATS.has(matchedBuyer.customerCategory)) {
+          entry.customerCategory = matchedBuyer.customerCategory;
+        }
+        if (matchedBuyer.connectedSince || matchedBuyer.firstLoginAt) {
+          entry.connectedSince = getDateOnlyString(matchedBuyer.connectedSince || matchedBuyer.firstLoginAt, entry.createdAt);
+        }
+        if (matchedBuyer.yearsWithUs) entry.yearsWithUs = String(matchedBuyer.yearsWithUs);
+        entry.isLead = Boolean(matchedBuyer.isLead);
+        if (matchedBuyer.leadStage && ALLOWED_LEAD_STAGES.has(matchedBuyer.leadStage)) {
+          entry.leadStage = matchedBuyer.leadStage;
+        }
+      } else if (phoneKey || emailKey) {
+        const prevInq = inquiries.find((p) => {
+          if (!p || !p.buyer) return false;
+          const pp = normalizePhoneKey(p.buyer.phone);
+          const pe = String(p.buyer.email || '').trim().toLowerCase();
+          return (phoneKey && pp === phoneKey) || (emailKey && pe === emailKey);
+        });
+        if (prevInq) {
+          if (prevInq.customerCategory && ALLOWED_CUSTOMER_CATS.has(prevInq.customerCategory)) {
+            entry.customerCategory = prevInq.customerCategory;
+          }
+          if (prevInq.connectedSince || prevInq.createdAt) {
+            entry.connectedSince = getDateOnlyString(prevInq.connectedSince || prevInq.createdAt, entry.createdAt);
+          }
+          if (prevInq.yearsWithUs) entry.yearsWithUs = String(prevInq.yearsWithUs);
+          if (prevInq.isLead) entry.isLead = true;
+          if (prevInq.leadStage && ALLOWED_LEAD_STAGES.has(prevInq.leadStage)) {
+            entry.leadStage = prevInq.leadStage;
+          }
+        }
+      }
+
+      const hasRedis = Boolean(getRedisConfig());
+      const hasGithub = Boolean(getGithubConfig());
+      if (!hasRedis && !hasGithub) {
+        return sendJson(res, 202, { ok: true, stored: false, fallback: 'local-only', inquiry: entry });
+      }
+      const next = [entry, ...inquiries.filter((item) => item && item.id !== entry.id)].slice(0, 500);
+      const backends = await writeInquiriesToBackends(next, `Log WhatsApp inquiry ${entry.id}`);
+      return sendJson(res, 201, { ok: true, stored: true, backends, inquiry: entry });
+    }
+
+    // 2d. PATCH /api/inquiries (Admin update status, lead, customer category, phone, or message log)
+    if (route === 'inquiries' && method === 'PATCH') {
+      const sess = verifySessionToken(req);
+      if (!sess) return sendJson(res, 401, { error: 'Authentication required' });
+      const bodyText = await readRequestText(req, 65536);
+      let payload;
+      try {
+        payload = JSON.parse(bodyText || '{}');
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid JSON payload' });
+      }
+      const targetId = sanitizeInquiryStr(payload.id, 64);
+      if (!targetId) return sendJson(res, 400, { error: 'Inquiry id is required' });
+      const allowedStatuses = new Set(['new', 'in-progress', 'quoted', 'closed']);
+      const { inquiries } = await readInquiriesFromBackends();
+      let updated = null;
+      const next = inquiries.map((item) => {
+        if (!item || item.id !== targetId) return item;
+        const copy = { ...item, buyer: { ...(item.buyer || {}) } };
+        if (payload.status && allowedStatuses.has(String(payload.status))) {
+          copy.status = String(payload.status);
+        }
+        if (typeof payload.adminNotes === 'string') {
+          copy.adminNotes = sanitizeInquiryStr(payload.adminNotes, 600);
+        }
+        if (typeof payload.isLead === 'boolean') {
+          copy.isLead = payload.isLead;
+        }
+        if (payload.leadStage && ALLOWED_LEAD_STAGES.has(String(payload.leadStage))) {
+          copy.leadStage = String(payload.leadStage);
+        }
+        if (payload.customerCategory && ALLOWED_CUSTOMER_CATS.has(String(payload.customerCategory))) {
+          copy.customerCategory = String(payload.customerCategory);
+        }
+        if (typeof payload.yearsWithUs === 'string' || typeof payload.yearsWithUs === 'number') {
+          copy.yearsWithUs = sanitizeInquiryStr(String(payload.yearsWithUs), 40);
+        }
+        if (typeof payload.connectedSince === 'string') {
+          copy.connectedSince = getDateOnlyString(payload.connectedSince, copy.createdAt);
+        }
+        copy.updatedAt = new Date().toISOString();
+        if (typeof payload.customerId === 'string') {
+          copy.customerId = sanitizeInquiryStr(payload.customerId, 64);
+        }
+        if (typeof payload.buyerPhone === 'string') {
+          copy.buyer.phone = sanitizeInquiryStr(payload.buyerPhone, 60);
+        }
+        if (payload.appendMessage && typeof payload.appendMessage === 'object') {
+          const hist = Array.isArray(copy.messageHistory) ? copy.messageHistory.slice() : [];
+          hist.unshift(sanitizeMessageEntry(payload.appendMessage, sess.username));
+          copy.messageHistory = hist.slice(0, 50);
+        }
+        updated = copy;
+        return copy;
+      });
+      if (!updated) return sendJson(res, 404, { error: 'Inquiry not found' });
+      const backends = await writeInquiriesToBackends(next, `Update WhatsApp inquiry ${targetId} (${sess.username})`);
+      return sendJson(res, 200, { ok: true, backends, inquiry: updated });
+    }
+
+    // 2e. DELETE /api/inquiries (Admin delete inquiry)
+    if (route === 'inquiries' && method === 'DELETE') {
+      const sess = verifySessionToken(req);
+      if (!sess) return sendJson(res, 401, { error: 'Authentication required' });
+      let targetId = sanitizeInquiryStr(urlObj.searchParams.get('id'), 64);
+      if (!targetId) {
+        const bodyText = await readRequestText(req, 32768).catch(() => '');
+        if (bodyText) {
+          try {
+            const payload = JSON.parse(bodyText);
+            targetId = sanitizeInquiryStr(payload.id, 64);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (!targetId) return sendJson(res, 400, { error: 'Inquiry id is required' });
+      const { inquiries } = await readInquiriesFromBackends();
+      const next = inquiries.filter((item) => item && item.id !== targetId);
+      const backends = await writeInquiriesToBackends(next, `Delete WhatsApp inquiry ${targetId} (${sess.username})`);
+      return sendJson(res, 200, { ok: true, backends, deletedId: targetId });
+    }
+
+    // 2f. GET /api/buyers (Admin list buyer logins & customer directory)
+    if (route === 'buyers' && method === 'GET') {
+      const sess = verifySessionToken(req);
+      if (!sess) return sendJson(res, 401, { error: 'Authentication required' });
+      const { buyers, source } = await readBuyersFromBackends();
+      const storageConfigured = Boolean(getRedisConfig() || getGithubConfig());
+      return sendJson(res, 200, {
+        buyers,
+        source,
+        storageConfigured,
+        adminSession: { username: sess.Username || sess.username, authMode: 'HttpOnly Session' }
+      });
+    }
+
+    // 2g. POST /api/buyers (Capture website buyer login or add customer from Admin)
+    if (route === 'buyers' && method === 'POST') {
+      const bodyText = await readRequestText(req, 65536);
+      let payload;
+      try {
+        payload = JSON.parse(bodyText || '{}');
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid JSON payload' });
+      }
+      const name = sanitizeInquiryStr(payload.name, 120);
+      const company = sanitizeInquiryStr(payload.company, 160);
+      const phone = sanitizeInquiryStr(payload.phone, 60);
+      const email = sanitizeInquiryStr(payload.email, 120);
+      const reqBuyerId = sanitizeInquiryStr(payload.id, 64);
+      const prevPhoneKey = normalizePhoneKey(payload.previousPhone);
+      const prevEmailKey = sanitizeInquiryStr(payload.previousEmail, 120).toLowerCase();
+      const isProfileUpdate = Boolean(payload.isProfileUpdate);
+      if (!name && !phone && !email) {
+        return sendJson(res, 400, { error: 'Name or phone is required' });
+      }
+      const phoneKey = normalizePhoneKey(phone);
+      const emailKey = email.toLowerCase();
+      const nowIso = new Date().toISOString();
+      const { buyers } = await readBuyersFromBackends();
+      let matched = null;
+      const rest = [];
+      for (const b of buyers) {
+        if (!b) continue;
+        const bp = normalizePhoneKey(b.phone);
+        const be = String(b.email || '').trim().toLowerCase();
+        const isMatch =
+          !matched &&
+          ((reqBuyerId && b.id === reqBuyerId) ||
+            (prevPhoneKey && bp === prevPhoneKey) ||
+            (prevEmailKey && be === prevEmailKey) ||
+            (phoneKey && bp === phoneKey) ||
+            (emailKey && be === emailKey));
+        if (isMatch) {
+          matched = {
+            ...b,
+            name: name || b.name || '',
+            company: isProfileUpdate && typeof payload.company === 'string' ? company : company || b.company || '',
+            phone: phone || b.phone || '',
+            email: isProfileUpdate && typeof payload.email === 'string' ? email : email || b.email || '',
+            loginCount: isProfileUpdate ? parseInt(String(b.loginCount || 1), 10) || 1 : (parseInt(String(b.loginCount || 1), 10) || 1) + 1,
+            lastLoginAt: isProfileUpdate ? b.lastLoginAt || nowIso : nowIso,
+            updatedAt: nowIso
+          };
+        } else {
+          rest.push(b);
+        }
+      }
+      if (!matched) {
+        matched = {
+          id: sanitizeInquiryStr(payload.id, 64) || `CUST-${Date.now()}-${crypto.randomUUID().slice(0, 4)}`,
+          name,
+          company,
+          phone,
+          email,
+          customerCategory:
+            payload.customerCategory && ALLOWED_CUSTOMER_CATS.has(String(payload.customerCategory))
+              ? String(payload.customerCategory)
+              : 'new-customer',
+          yearsWithUs:
+            payload.yearsWithUs !== undefined && payload.yearsWithUs !== null
+              ? sanitizeInquiryStr(String(payload.yearsWithUs), 40) || '0'
+              : '0',
+          connectedSince: getDateOnlyString(payload.connectedSince, nowIso),
+          isLead: Boolean(payload.isLead),
+          leadStage:
+            payload.leadStage && ALLOWED_LEAD_STAGES.has(String(payload.leadStage))
+              ? String(payload.leadStage)
+              : 'none',
+          notes: sanitizeInquiryStr(payload.notes, 600),
+          source: sanitizeInquiryStr(payload.source || 'buyer-login', 40),
+          loginCount: 1,
+          firstLoginAt: nowIso,
+          lastLoginAt: nowIso,
+          updatedAt: nowIso,
+          messageHistory: []
+        };
+      }
+      const hasRedis = Boolean(getRedisConfig());
+      const hasGithub = Boolean(getGithubConfig());
+      if (!hasRedis && !hasGithub) {
+        return sendJson(res, 202, { ok: true, stored: false, fallback: 'local-only', buyer: matched });
+      }
+      const next = [matched, ...rest].slice(0, 500);
+      const backends = await writeBuyersToBackends(next, `Record buyer login ${matched.id}`);
+      return sendJson(res, 201, { ok: true, stored: true, backends, buyer: matched });
+    }
+
+    // 2h. PATCH /api/buyers (Admin update customer profile, category, yearsWithUs, lead, or log message)
+    if (route === 'buyers' && method === 'PATCH') {
+      const sess = verifySessionToken(req);
+      if (!sess) return sendJson(res, 401, { error: 'Authentication required' });
+      const bodyText = await readRequestText(req, 65536);
+      let payload;
+      try {
+        payload = JSON.parse(bodyText || '{}');
+      } catch {
+        return sendJson(res, 400, { error: 'Invalid JSON payload' });
+      }
+      const targetId = sanitizeInquiryStr(payload.id, 64);
+      if (!targetId) return sendJson(res, 400, { error: 'Customer id is required' });
+      const { buyers } = await readBuyersFromBackends();
+      let updated = null;
+      const next = buyers.map((b) => {
+        if (!b || b.id !== targetId) return b;
+        const copy = { ...b };
+        if (typeof payload.name === 'string') copy.name = sanitizeInquiryStr(payload.name, 120);
+        if (typeof payload.company === 'string') copy.company = sanitizeInquiryStr(payload.company, 160);
+        if (typeof payload.phone === 'string') copy.phone = sanitizeInquiryStr(payload.phone, 60);
+        if (typeof payload.email === 'string') copy.email = sanitizeInquiryStr(payload.email, 120);
+        if (payload.customerCategory && ALLOWED_CUSTOMER_CATS.has(String(payload.customerCategory))) {
+          copy.customerCategory = String(payload.customerCategory);
+        }
+        if (typeof payload.yearsWithUs === 'string' || typeof payload.yearsWithUs === 'number') {
+          copy.yearsWithUs = sanitizeInquiryStr(String(payload.yearsWithUs), 40);
+        }
+        if (typeof payload.connectedSince === 'string') {
+          copy.connectedSince = getDateOnlyString(payload.connectedSince, copy.firstLoginAt);
+        }
+        copy.updatedAt = new Date().toISOString();
+        if (typeof payload.isLead === 'boolean') copy.isLead = payload.isLead;
+        if (payload.leadStage && ALLOWED_LEAD_STAGES.has(String(payload.leadStage))) {
+          copy.leadStage = String(payload.leadStage);
+        }
+        if (typeof payload.notes === 'string') copy.notes = sanitizeInquiryStr(payload.notes, 600);
+        if (payload.appendMessage && typeof payload.appendMessage === 'object') {
+          const hist = Array.isArray(copy.messageHistory) ? copy.messageHistory.slice() : [];
+          hist.unshift(sanitizeMessageEntry(payload.appendMessage, sess.username));
+          copy.messageHistory = hist.slice(0, 50);
+        }
+        updated = copy;
+        return copy;
+      });
+      if (!updated) return sendJson(res, 404, { error: 'Customer not found' });
+      const backends = await writeBuyersToBackends(next, `Update customer ${targetId} (${sess.username})`);
+      return sendJson(res, 200, { ok: true, backends, buyer: updated });
+    }
+
+    // 2i. DELETE /api/buyers (Admin delete customer)
+    if (route === 'buyers' && method === 'DELETE') {
+      const sess = verifySessionToken(req);
+      if (!sess) return sendJson(res, 401, { error: 'Authentication required' });
+      let targetId = sanitizeInquiryStr(urlObj.searchParams.get('id'), 64);
+      if (!targetId) {
+        const bodyText = await readRequestText(req, 32768).catch(() => '');
+        if (bodyText) {
+          try {
+            const payload = JSON.parse(bodyText);
+            targetId = sanitizeInquiryStr(payload.id, 64);
+          } catch {
+            // ignore
+          }
+        }
+      }
+      if (!targetId) return sendJson(res, 400, { error: 'Customer id is required' });
+      const { buyers } = await readBuyersFromBackends();
+      const next = buyers.filter((b) => b && b.id !== targetId);
+      const backends = await writeBuyersToBackends(next, `Delete customer ${targetId} (${sess.username})`);
+      return sendJson(res, 200, { ok: true, backends, deletedId: targetId });
     }
 
     // 3. POST /api/login

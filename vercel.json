@@ -7,7 +7,7 @@
   ],
   "functions": {
     "api/handler.js": {
-      "includeFiles": "data/site-content.json"
+      "includeFiles": "data/*.json"
     }
   },
   "headers": [

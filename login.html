@@ -3,8 +3,29 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Login | Raman Weightronics B2B &amp; Admin Portal</title>
+  <title>Buyer Login | Raman Weightronics B2B Portal</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230A192F'/%3E%3Cpath d='M6 7L16 25L26 7H20.8L16 16.5L11.2 7H6Z' fill='%23FFFFFF'/%3E%3Cpath d='M13.6 7L16 11.6L18.4 7H13.6Z' fill='%23F97316'/%3E%3C/svg%3E" />
+  <style>
+    html.vg-hydrating { background: #040811; }
+    html.vg-hydrating body { opacity: 0; }
+    html.vg-ready body { transition: opacity 110ms ease; }
+  </style>
+  <script>
+    (function () {
+      try {
+        if (window.location.protocol !== 'file:') {
+          document.documentElement.classList.add('vg-hydrating');
+          window.__VG_CONTENT_PREFETCH = fetch('/api/content', { cache: 'no-store' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .catch(function () { return null; });
+          window.__VG_HYDRATE_TIMER = setTimeout(function () {
+            document.documentElement.classList.remove('vg-hydrating');
+            document.documentElement.classList.add('vg-ready');
+          }, 400);
+        }
+      } catch (e) {}
+    })();
+  </script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -25,7 +46,7 @@
           <img id="loginBrandLogoImg" class="auth-brand-img" src="" alt="Company Logo" style="display:none;" />
           <div class="auth-brand-text">
             <span class="auth-brand-name" id="loginBrandName">RAMAN <span>WEIGHTRONICS</span></span>
-            <span class="auth-brand-tag" id="loginBrandTagline">B2B Portal &amp; Visual Studio</span>
+            <span class="auth-brand-tag" id="loginBrandTagline">B2B Procurement Portal</span>
           </div>
         </a>
 
@@ -41,11 +62,11 @@
       <div class="auth-hero-copy">
         <span class="auth-kicker">
           <span class="auth-kicker-dot"></span>
-          Unified B2B &amp; Admin Access
+          B2B Procurement Access
         </span>
-        <h1>Fast, Verified <span>Industrial Supply</span> &amp; Store Management</h1>
+        <h1>Fast, Verified <span>Industrial Supply</span> &amp; Direct B2B Quotes</h1>
         <p class="lead">
-          Sign in as a B2B Procurement Buyer to auto-fill WhatsApp quotations and bulk RFQ requests, or switch to the Admin Portal to customize catalog products, specs, and branding live.
+          Sign in with your buyer profile to auto-fill WhatsApp quotations, streamline repeat orders, and bundle bulk SKU requests across equipment categories.
         </p>
 
         <div class="auth-feature-grid">
@@ -64,12 +85,12 @@
           <div class="auth-glass-card">
             <div class="auth-glass-icon">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+                <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
+                <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
               </svg>
             </div>
-            <h3>Protected Admin Studio</h3>
-            <p>Server-side session auth &amp; HttpOnly cookies safeguard catalog edits and uploads.</p>
+            <h3>Multi-SKU Quote Bundles</h3>
+            <p>Select industrial equipment across categories and send structured WhatsApp quote bundles directly.</p>
           </div>
         </div>
       </div>
@@ -85,37 +106,79 @@
     <main class="auth-panel-side">
       <div class="auth-card">
         <div class="auth-card-head">
-          <div class="auth-card-eyebrow">Account Portal</div>
+          <div class="auth-card-eyebrow">B2B Buyer Portal</div>
           <h2>Welcome Back</h2>
-          <p>Choose your sign-in mode below to continue.</p>
+          <p>Sign in with your buyer details below to continue.</p>
         </div>
 
-        <div class="role-tabs" role="tablist" aria-label="Login Mode">
-          <button type="button" class="role-tab-btn is-active" data-role-tab="buyer" role="tab" aria-selected="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-              <circle cx="12" cy="7" r="4"></circle>
-            </svg>
-            B2B Buyer
-          </button>
-          <button type="button" class="role-tab-btn" data-role-tab="admin" role="tab" aria-selected="false">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            </svg>
-            Admin Login
-          </button>
-        </div>
-
-        <!-- Pane 1: B2B Buyer Sign-In -->
+        <!-- B2B Buyer Sign-In -->
         <section id="buyerPane" class="auth-pane is-active" aria-label="B2B Buyer Sign In">
           <div id="buyerActiveWrap" style="display: none;">
             <div class="session-active-box">
               <span class="session-badge"><span class="session-badge-dot"></span>Buyer Profile Active</span>
-              <h3>Signed In for Fast RFQ</h3>
-              <p id="buyerActiveSummary"></p>
+              <h3>Your Login Information</h3>
+              <div id="buyerActiveSummary" class="buyer-info-kv"></div>
             </div>
-            <a href="index.html" class="btn-auth-submit">Continue to Product Catalog &rarr;</a>
+            <div id="buyerActiveAlert" class="auth-alert" role="status"></div>
+            <button type="button" id="buyerEditInfoBtn" class="btn-auth-submit" style="margin-bottom:8px;">Edit Login Information</button>
+            <a href="index.html" class="btn-auth-outline" style="text-align:center;">Continue to Product Catalog &rarr;</a>
             <button type="button" id="buyerSignOutBtn" class="btn-auth-outline">Switch / Sign Out Buyer Profile</button>
+          </div>
+
+          <div id="buyerEditWrap" style="display: none;">
+            <form id="buyerEditForm">
+              <div class="input-group">
+                <label for="editBuyerPageName">Full Name *</label>
+                <div class="input-icon-wrap">
+                  <span class="input-leading-icon">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                      <circle cx="12" cy="7" r="4"></circle>
+                    </svg>
+                  </span>
+                  <input type="text" id="editBuyerPageName" required />
+                </div>
+              </div>
+              <div class="input-group">
+                <label for="editBuyerPageCompany">Company / Factory Name *</label>
+                <div class="input-icon-wrap">
+                  <span class="input-leading-icon">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"></path>
+                    </svg>
+                  </span>
+                  <input type="text" id="editBuyerPageCompany" required />
+                </div>
+              </div>
+              <div class="input-row-2">
+                <div class="input-group">
+                  <label for="editBuyerPagePhone">WhatsApp / Phone *</label>
+                  <div class="input-icon-wrap">
+                    <span class="input-leading-icon">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.11 4.11 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"></path>
+                      </svg>
+                    </span>
+                    <input type="tel" id="editBuyerPagePhone" required />
+                  </div>
+                </div>
+                <div class="input-group">
+                  <label for="editBuyerPageEmail">Work Email (Optional)</label>
+                  <div class="input-icon-wrap">
+                    <span class="input-leading-icon">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+                        <polyline points="22,6 12,13 2,6"></polyline>
+                      </svg>
+                    </span>
+                    <input type="email" id="editBuyerPageEmail" placeholder="buyer@company.com" />
+                  </div>
+                </div>
+              </div>
+              <div id="buyerEditAlert" class="auth-alert" role="status"></div>
+              <button type="submit" class="btn-auth-submit">Save Updated Information</button>
+              <button type="button" id="buyerCancelEditBtn" class="btn-auth-outline">Cancel Editing</button>
+            </form>
           </div>
 
           <div id="buyerFormWrap">
@@ -179,68 +242,6 @@
                   <line x1="5" y1="12" x2="19" y2="12"></line>
                   <polyline points="12 5 19 12 12 19"></polyline>
                 </svg>
-              </button>
-            </form>
-          </div>
-        </section>
-
-        <!-- Pane 2: Administrator Login -->
-        <section id="adminPane" class="auth-pane" aria-label="Administrator Sign In">
-          <div id="adminActiveWrap" style="display: none;">
-            <div class="session-active-box">
-              <span class="session-badge"><span class="session-badge-dot"></span>Admin Session Active</span>
-              <h3 id="adminActiveUser">Signed in as Administrator</h3>
-              <p>Your visual studio session is active and ready for live editing.</p>
-            </div>
-            <a href="admin.html" class="btn-auth-navy">Open Visual Studio Editor &rarr;</a>
-            <button type="button" id="adminLogoutBtn" class="btn-auth-outline">Sign Out Admin Session</button>
-          </div>
-
-          <div id="adminFormWrap">
-            <form id="adminLoginForm">
-              <div class="input-group">
-                <label for="adminUsername">Admin Username</label>
-                <div class="input-icon-wrap">
-                  <span class="input-leading-icon">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-                    </svg>
-                  </span>
-                  <input type="text" id="adminUsername" autocomplete="username" placeholder="Enter admin username" required />
-                </div>
-              </div>
-
-              <div class="input-group">
-                <label for="adminPassword">Admin Password</label>
-                <div class="input-icon-wrap has-toggle">
-                  <span class="input-leading-icon">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-                      <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-                    </svg>
-                  </span>
-                  <input type="password" id="adminPassword" autocomplete="current-password" placeholder="Enter admin password" required />
-                  <button type="button" id="pwdToggleBtn" class="pwd-toggle-btn" aria-label="Show password" aria-pressed="false">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                      <circle cx="12" cy="12" r="3"></circle>
-                    </svg>
-                  </button>
-                </div>
-              </div>
-
-              <div class="auth-options-row">
-                <label class="auth-check-label">
-                  <input type="checkbox" id="rememberAdminUser" />
-                  <span>Remember username</span>
-                </label>
-                <span style="font-size: 0.72rem; color: var(--text-muted);">HttpOnly Session</span>
-              </div>
-
-              <div id="adminAlert" class="auth-alert" role="alert"></div>
-
-              <button type="submit" id="adminSubmitBtn" class="btn-auth-navy">
-                Sign In as Administrator
               </button>
             </form>
           </div>

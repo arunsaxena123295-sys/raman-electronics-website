@@ -10,14 +10,36 @@
   const DEFAULT_CONTENT = window.VANGUARD_DEFAULT_CONTENT;
   const ADMIN_USER_HINT_KEY = 'vanguard_admin_user_hint';
   const DRAFT_BACKUP_KEY = 'vg_admin_unsaved_backup_v1';
+  const CONTENT_CACHE_KEY = 'vg_site_content_cache_v1';
+  const INQUIRIES_STORAGE_KEY = 'vg_whatsapp_inquiries_v1';
+  const BUYER_LOGINS_BACKUP_KEY = 'vg_buyer_logins_v1';
+
+  const CUSTOMER_CATEGORIES = [
+    { slug: 'new-customer', label: 'New Customer' },
+    { slug: 'months-with-us', label: 'Months With Us (1-11m)' },
+    { slug: '1-year', label: '1+ Year With Us' },
+    { slug: '3-years', label: '3+ Years With Us' },
+    { slug: '5-years-vip', label: '5+ Years VIP Partner' },
+    { slug: 'dealer', label: 'OEM / Bulk Dealer' }
+  ];
+
+  const LEAD_STAGES = [
+    { slug: 'none', label: 'Not Marked' },
+    { slug: 'standard', label: 'Lead ★' },
+    { slug: 'warm', label: 'Warm Lead' },
+    { slug: 'hot', label: 'Hot Lead' },
+    { slug: 'qualified', label: 'Qualified' },
+    { slug: 'converted', label: 'Converted' }
+  ];
 
   const state = {
     authenticated: false,
     username: '',
+    adminSession: null,
     savedContent: null,
     draftContent: null,
     isDirty: false,
-    activeTab: 'inspector', // 'inspector' | 'products' | 'categories' | 'company'
+    activeTab: 'inspector', // 'inspector' | 'products' | 'categories' | 'company' | 'inquiries' | 'logins'
     selectedTarget: null,
     editingProductId: null,
     editingCategoryId: null,
@@ -27,7 +49,29 @@
     storageWarning: '',
     lastSaveError: '',
     diagnostics: null,
-    pendingBackup: null
+    pendingBackup: null,
+    inquiries: [],
+    inquiriesSource: '',
+    selectedInquiryId: null,
+    inquiryFilter: '',
+    inquiryStatusFilter: 'all',
+    inquirySourceFilter: 'all',
+    inquiryLeadFilter: 'all',
+    inquiryCatFilter: 'all',
+    inquiryProductCatFilter: 'all',
+    inquiryDateFilter: 'all',
+    inquiryCustomDate: '',
+    buyers: [],
+    buyersSource: '',
+    selectedBuyerId: null,
+    buyerFilter: '',
+    buyerCatFilter: 'all',
+    buyerLeadFilter: 'all',
+    buyerDateFilter: 'all',
+    buyerCustomDate: '',
+    showAddBuyerForm: false,
+    catalogPickerCategory: 'all',
+    selectedCatalogSkus: new Set()
   };
 
   const cropState = {
@@ -57,6 +101,11 @@
     cancelChangesBtn: document.getElementById('cancelChangesBtn'),
     logoutBtn: document.getElementById('logoutBtn'),
     iframeContainer: document.getElementById('iframeContainer'),
+    canvasHintBar: document.getElementById('canvasHintBar'),
+    inquiriesStage: document.getElementById('inquiriesStage'),
+    loginsStage: document.getElementById('loginsStage'),
+    adminInquiryBadge: document.getElementById('adminInquiryBadge'),
+    adminLoginBadge: document.getElementById('adminLoginBadge'),
     previewFrame: document.getElementById('previewFrame'),
     propertiesPanel: document.getElementById('propertiesPanel'),
     studioToast: document.getElementById('studioToast'),
@@ -313,10 +362,10 @@
       html += `<div><strong>Redis / KV:</strong> ${diag.redis.connected ? 'Connected' : 'Error'}</div>`;
     }
     if (issues.length) {
-      html += `<div style="color:#991b1b; margin-top:6px;">${issues.map((i) => escapeHtml(i)).join('<br/>')}</div>`;
+      html += `<div style="color:#fca5a5; margin-top:6px;">${issues.map((i) => escapeHtml(i)).join('<br/>')}</div>`;
     }
     if (warns.length) {
-      html += `<div style="color:#92400e; margin-top:6px;">${warns.map((w) => escapeHtml(w)).join('<br/>')}</div>`;
+      html += `<div style="color:#fde68a; margin-top:6px;">${warns.map((w) => escapeHtml(w)).join('<br/>')}</div>`;
     }
     box.innerHTML = html;
   }
@@ -385,7 +434,7 @@
     document.body.classList.add('is-editor-active');
     els.loginGate.style.display = 'none';
     els.editorShell.style.display = 'flex';
-    await loadContentFromServer();
+    await Promise.all([loadContentFromServer(), loadInquiriesFromServer(), loadBuyersFromServer()]);
     renderPanel();
     runStorageDiagnostics(false);
   }
@@ -415,6 +464,11 @@
       loaded.blocks = { ...DEFAULT_CONTENT.blocks, ...(loaded.blocks || {}) };
       state.savedContent = deepClone(loaded);
       state.draftContent = deepClone(loaded);
+      try {
+        localStorage.setItem(CONTENT_CACHE_KEY, JSON.stringify(loaded));
+      } catch {
+        // Ignore storage quota errors
+      }
     } else {
       state.savedContent = deepClone(DEFAULT_CONTENT);
       state.draftContent = deepClone(DEFAULT_CONTENT);
@@ -621,6 +675,11 @@
         state.savedContent = deepClone(state.draftContent);
         state.lastSaveError = '';
         clearDraftBackup();
+        try {
+          localStorage.setItem(CONTENT_CACHE_KEY, JSON.stringify(state.savedContent));
+        } catch {
+          // Ignore storage quota errors
+        }
         setDirty(false);
         updateStorageAlertBanner();
         const backendLabel =
@@ -694,6 +753,33 @@
     document.querySelectorAll('.rail-btn').forEach((b) => {
       b.classList.toggle('is-active', b.getAttribute('data-tab') === tab);
     });
+    const isInquiries = tab === 'inquiries';
+    const isLogins = tab === 'logins';
+    const showCrmStage = isInquiries || isLogins;
+    if (els.canvasHintBar) els.canvasHintBar.hidden = showCrmStage;
+    if (els.iframeContainer) els.iframeContainer.hidden = showCrmStage;
+    if (els.inquiriesStage) els.inquiriesStage.hidden = !isInquiries;
+    if (els.loginsStage) els.loginsStage.hidden = !isLogins;
+    if (showCrmStage && window.innerWidth <= 860) {
+      setMobilePaneMode('split');
+    }
+    if (isInquiries) {
+      renderInquiriesStage();
+      Promise.all([loadInquiriesFromServer(), loadBuyersFromServer()]).then(() => {
+        if (state.activeTab === 'inquiries') {
+          renderInquiriesStage();
+          renderInquiryDetailPanel();
+        }
+      });
+    } else if (isLogins) {
+      renderLoginsStage();
+      Promise.all([loadBuyersFromServer(), loadInquiriesFromServer()]).then(() => {
+        if (state.activeTab === 'logins') {
+          renderLoginsStage();
+          renderLoginDetailPanel();
+        }
+      });
+    }
     renderPanel();
   }
 
@@ -711,6 +797,10 @@
       renderCategoriesPanel();
     } else if (state.activeTab === 'company') {
       renderCompanyPanel();
+    } else if (state.activeTab === 'inquiries') {
+      renderInquiryDetailPanel();
+    } else if (state.activeTab === 'logins') {
+      renderLoginDetailPanel();
     }
   }
 
@@ -820,14 +910,14 @@
         <div class="field-group">
           <label>Text Colour</label>
           <div class="color-row">
-            <input type="color" id="propTextColor" value="${escapeHtml(block.color || '#0f172a')}" />
+            <input type="color" id="propTextColor" value="${escapeHtml(block.color || '#f1f5f9')}" />
             <button type="button" class="btn-mini" id="resetTextColorBtn">Reset</button>
           </div>
         </div>
         <div class="field-group">
           <label>Background Colour</label>
           <div class="color-row">
-            <input type="color" id="propBgColor" value="${escapeHtml(block.bgColor || '#ffffff')}" />
+            <input type="color" id="propBgColor" value="${escapeHtml(block.bgColor || '#0b1220')}" />
             <button type="button" class="btn-mini" id="resetBgColorBtn">Reset</button>
           </div>
         </div>
@@ -855,7 +945,7 @@
     });
     document.getElementById('resetTextColorBtn').addEventListener('click', () => {
       block.color = '';
-      document.getElementById('propTextColor').value = '#0f172a';
+      document.getElementById('propTextColor').value = '#f1f5f9';
       pushDraftToPreview();
     });
     document.getElementById('propBgColor').addEventListener('input', (e) => {
@@ -864,7 +954,7 @@
     });
     document.getElementById('resetBgColorBtn').addEventListener('click', () => {
       block.bgColor = '';
-      document.getElementById('propBgColor').value = '#ffffff';
+      document.getElementById('propBgColor').value = '#0b1220';
       pushDraftToPreview();
     });
   }
@@ -1034,14 +1124,14 @@
         <div class="field-group">
           <label>Section Background Colour</label>
           <div class="color-row">
-            <input type="color" id="secBgColor" value="${escapeHtml(block.bgColor || '#f8fafc')}" />
+            <input type="color" id="secBgColor" value="${escapeHtml(block.bgColor || '#09101e')}" />
             <button type="button" class="btn-mini" id="resetSecBgBtn">Reset Default</button>
           </div>
         </div>
         <div class="field-group">
           <label>Section Default Text Colour</label>
           <div class="color-row">
-            <input type="color" id="secTextColor" value="${escapeHtml(block.color || '#0f172a')}" />
+            <input type="color" id="secTextColor" value="${escapeHtml(block.color || '#f1f5f9')}" />
             <button type="button" class="btn-mini" id="resetSecTextBtn">Reset Default</button>
           </div>
         </div>
@@ -1053,7 +1143,7 @@
     });
     document.getElementById('resetSecBgBtn').addEventListener('click', () => {
       block.bgColor = '';
-      document.getElementById('secBgColor').value = '#f8fafc';
+      document.getElementById('secBgColor').value = '#09101e';
       pushDraftToPreview();
     });
     document.getElementById('secTextColor').addEventListener('input', (e) => {
@@ -1062,7 +1152,7 @@
     });
     document.getElementById('resetSecTextBtn').addEventListener('click', () => {
       block.color = '';
-      document.getElementById('secTextColor').value = '#0f172a';
+      document.getElementById('secTextColor').value = '#f1f5f9';
       pushDraftToPreview();
     });
   }
@@ -1879,7 +1969,2303 @@
   }
 
   /* --------------------------------------------------------------------------
-     5. Interactive Canvas Image Cropper & Secure Upload
+     5. WhatsApp Inquiries, Direct Messaging, Catalog Sender & CRM Categorization
+     -------------------------------------------------------------------------- */
+  function readLocalInquiries() {
+    try {
+      const raw = localStorage.getItem(INQUIRIES_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeLocalInquiries(list) {
+    try {
+      localStorage.setItem(INQUIRIES_STORAGE_KEY, JSON.stringify((list || []).slice(0, 200)));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  function readLocalBuyers() {
+    try {
+      const raw = localStorage.getItem(BUYER_LOGINS_BACKUP_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeLocalBuyers(list) {
+    try {
+      localStorage.setItem(BUYER_LOGINS_BACKUP_KEY, JSON.stringify((list || []).slice(0, 250)));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  function sanitizePhoneDigits(raw) {
+    let digits = String(raw || '').replace(/[^\d]/g, '');
+    if (digits.startsWith('00')) digits = digits.slice(2);
+    if (digits.length === 11 && digits.startsWith('0')) digits = '91' + digits.slice(1);
+    if (digits.length === 10 && /^[6-9]/.test(digits)) digits = '91' + digits;
+    return digits;
+  }
+
+  function normalizePhoneMatchKey(raw) {
+    const digits = String(raw || '').replace(/\D+/g, '');
+    return digits.length >= 7 ? digits.slice(-10) : '';
+  }
+
+  function formatInquirySource(src) {
+    const map = {
+      'quote-drawer': 'Quote Bundle',
+      'product-card': 'Product Card',
+      'spec-modal': 'Spec Modal',
+      'contact-form': 'Contact Form',
+      'header-whatsapp': 'Header WhatsApp',
+      'hero-whatsapp': 'Hero WhatsApp',
+      'contact-direct-whatsapp': 'Contact Desk',
+      'floating-whatsapp': 'Floating Button'
+    };
+    return map[src] || src || 'WhatsApp';
+  }
+
+  function formatBuyerSource(src) {
+    const map = {
+      'login-page': 'Login Portal',
+      'header-drawer': 'Header Drawer',
+      'admin-added': 'Added by Admin',
+      inquiry: 'Auto from Inquiry'
+    };
+    return map[src] || src || 'Website Login';
+  }
+
+  function formatInquiryStatusLabel(st) {
+    const map = {
+      new: 'New',
+      'in-progress': 'In Progress',
+      quoted: 'Quoted',
+      closed: 'Closed'
+    };
+    return map[st] || 'New';
+  }
+
+  function formatCustomerCategoryLabel(slug) {
+    const found = CUSTOMER_CATEGORIES.find((c) => c.slug === slug);
+    return found ? found.label : 'New Customer';
+  }
+
+  function formatYearsWithUsTag(years) {
+    const n = Number(years);
+    if (!Number.isFinite(n) || n <= 0) return 'New';
+    return n === 1 ? '1 yr' : `${n} yrs`;
+  }
+
+  function formatLeadStageLabel(stage, isLead) {
+    if (!isLead && (!stage || stage === 'none')) return '';
+    const found = LEAD_STAGES.find((l) => l.slug === stage);
+    if (found && found.slug !== 'none') return found.label;
+    return isLead ? 'Lead ★' : '';
+  }
+
+  function formatInquiryDate(iso) {
+    if (!iso) return 'Unknown time';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return String(iso);
+    return d.toLocaleString();
+  }
+
+  function formatLocalYmd(dateObj) {
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function toLocalDateKey(isoOrDate) {
+    const raw = String(isoOrDate || '').trim();
+    if (!raw) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const dt = new Date(raw);
+    if (Number.isNaN(dt.getTime())) {
+      const m = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+      return m ? m[1] : '';
+    }
+    return formatLocalYmd(dt);
+  }
+
+  function getRelativeDateCategoryLabel(isoOrDate) {
+    const dateKey = toLocalDateKey(isoOrDate);
+    if (!dateKey) return 'Unknown Date';
+    const today = new Date();
+    const todayKey = formatLocalYmd(today);
+    if (dateKey === todayKey) return 'Today';
+    const yest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    if (dateKey === formatLocalYmd(yest)) return 'Yesterday';
+
+    const parts = dateKey.split('-').map((n) => parseInt(n, 10));
+    const dt = new Date(parts[0], parts[1] - 1, parts[2]);
+    const diffDays = Math.round((new Date(today.getFullYear(), today.getMonth(), today.getDate()) - dt) / 86400000);
+    if (diffDays > 1 && diffDays <= 6) return `${diffDays} days ago`;
+    return dt.toLocaleDateString(undefined, { day: '2-digit', month: 'short', year: 'numeric' });
+  }
+
+  function matchesDateCategoryFilter(isoOrDate, dateFilter, customDate) {
+    if (!dateFilter || dateFilter === 'all') return true;
+    const dateKey = toLocalDateKey(isoOrDate);
+    if (!dateKey) return false;
+    if (dateFilter === 'custom') {
+      return !customDate || dateKey === customDate;
+    }
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const todayKey = formatLocalYmd(todayStart);
+    const yestKey = formatLocalYmd(new Date(todayStart.getFullYear(), todayStart.getMonth(), todayStart.getDate() - 1));
+    if (dateFilter === 'today') return dateKey === todayKey;
+    if (dateFilter === 'yesterday') return dateKey === yestKey;
+
+    const parts = dateKey.split('-').map((n) => parseInt(n, 10));
+    const recDate = new Date(parts[0], parts[1] - 1, parts[2]);
+    const diffDays = Math.round((todayStart - recDate) / 86400000);
+    if (dateFilter === '7-days') return diffDays >= 0 && diffDays <= 6;
+    if (dateFilter === 'month') return parts[0] === now.getFullYear() && parts[1] === now.getMonth() + 1;
+    if (dateFilter === 'older') return diffDays >= 30;
+    return true;
+  }
+
+  function getDateCategoryCounts(records, getIsoFn) {
+    const list = Array.isArray(records) ? records : [];
+    const counts = { all: list.length, today: 0, yesterday: 0, week: 0, month: 0, older: 0 };
+    list.forEach((rec) => {
+      const iso = getIsoFn(rec);
+      if (matchesDateCategoryFilter(iso, 'today', '')) counts.today += 1;
+      if (matchesDateCategoryFilter(iso, 'yesterday', '')) counts.yesterday += 1;
+      if (matchesDateCategoryFilter(iso, '7-days', '')) counts.week += 1;
+      if (matchesDateCategoryFilter(iso, 'month', '')) counts.month += 1;
+      if (matchesDateCategoryFilter(iso, 'older', '')) counts.older += 1;
+    });
+    return counts;
+  }
+
+  function renderDateCategoryStrip(prefix, records, getIsoFn, activeFilter, customDate) {
+    const c = getDateCategoryCounts(records, getIsoFn);
+    const pills = [
+      { key: 'all', label: `All Dates (${c.all})` },
+      { key: 'today', label: `Today (${c.today})` },
+      { key: 'yesterday', label: `Yesterday (${c.yesterday})` },
+      { key: '7-days', label: `Last 7 Days (${c.week})` },
+      { key: 'month', label: `This Month (${c.month})` },
+      { key: 'older', label: `Older 30+d (${c.older})` }
+    ];
+    return `
+      <div class="inq-date-bar" id="${prefix}DateBar">
+        ${pills
+          .map(
+            (p) => `
+          <button type="button" class="inq-date-pill ${activeFilter === p.key ? 'is-active' : ''}" data-${prefix}-date-pill="${p.key}">
+            ${escapeHtml(p.label)}
+          </button>`
+          )
+          .join('')}
+        <label class="inq-date-picker-wrap">
+          <span>Date:</span>
+          <input type="date" id="${prefix}CustomDateInput" value="${escapeHtml(customDate || '')}" aria-label="Filter by specific date" />
+          ${
+            activeFilter === 'custom' && customDate
+              ? `<button type="button" class="inq-date-pill is-active" id="${prefix}ClearCustomDateBtn" title="Clear custom date">&times;</button>`
+              : ''
+          }
+        </label>
+      </div>`;
+  }
+
+  function wireDateCategoryStrip(prefix, onSelectDateFilter) {
+    document.querySelectorAll(`[data-${prefix}-date-pill]`).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        onSelectDateFilter(btn.getAttribute(`data-${prefix}-date-pill`), '');
+      });
+    });
+    const picker = document.getElementById(`${prefix}CustomDateInput`);
+    if (picker) {
+      picker.addEventListener('change', () => {
+        const val = picker.value;
+        onSelectDateFilter(val ? 'custom' : 'all', val);
+      });
+    }
+    const clearBtn = document.getElementById(`${prefix}ClearCustomDateBtn`);
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        onSelectDateFilter('all', '');
+      });
+    }
+  }
+
+  function getEffectiveConnectedSince(record) {
+    if (!record) return formatLocalYmd(new Date());
+    const explicit = toLocalDateKey(record.connectedSince);
+    if (explicit) return explicit;
+    const baseKey = toLocalDateKey(record.firstLoginAt || record.createdAt);
+    const yrs = Math.max(0, parseInt(String(record.yearsWithUs || '0'), 10) || 0);
+    if (baseKey && yrs === 0) return baseKey;
+    const anchor = baseKey ? new Date(baseKey + 'T00:00:00') : new Date();
+    if (yrs > 0) {
+      anchor.setFullYear(anchor.getFullYear() - yrs);
+    }
+    return formatLocalYmd(anchor);
+  }
+
+  function calculateTenureBreakdown(connectedSinceRaw, fallbackIso) {
+    const dateOnly = toLocalDateKey(connectedSinceRaw) || toLocalDateKey(fallbackIso) || formatLocalYmd(new Date());
+    const parts = dateOnly.split('-').map((n) => parseInt(n, 10));
+    const sy = parts[0];
+    const sm = parts[1];
+    const sd = parts[2];
+    const now = new Date();
+    const ey = now.getFullYear();
+    const em = now.getMonth() + 1;
+    const ed = now.getDate();
+
+    if (Date.UTC(sy, sm - 1, sd) >= Date.UTC(ey, em - 1, ed)) {
+      return {
+        dateOnly,
+        years: 0,
+        months: 0,
+        days: 0,
+        totalDays: 0,
+        formatted: '0 Yrs, 0 Mos, 0 Days',
+        compact: '0y 0m 0d'
+      };
+    }
+
+    let years = ey - sy;
+    let months = em - sm;
+    let days = ed - sd;
+    if (days < 0) {
+      days += new Date(ey, em - 1, 0).getDate();
+      months -= 1;
+      if (days < 0) {
+        days += new Date(ey, em - 2, 0).getDate();
+        months -= 1;
+      }
+    }
+    if (months < 0) {
+      months += 12;
+      years -= 1;
+    }
+    if (years < 0) {
+      years = 0;
+      months = 0;
+      days = 0;
+    }
+    const totalDays = Math.max(0, Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86400000));
+    const formatted = `${years} Yr${years === 1 ? '' : 's'}, ${months} Mo${months === 1 ? '' : 's'}, ${days} Day${days === 1 ? '' : 's'}`;
+    const compact = `${years}y ${months}m ${days}d`;
+    return { dateOnly, years, months, days, totalDays, formatted, compact };
+  }
+
+  function suggestCategoryFromTenure(tenure, currentCategory) {
+    if (currentCategory === 'dealer') return 'dealer';
+    if (!tenure) return 'new-customer';
+    if (tenure.years >= 5) return '5-years-vip';
+    if (tenure.years >= 3) return '3-years';
+    if (tenure.years >= 1) return '1-year';
+    if (tenure.months >= 1) return 'months-with-us';
+    return 'new-customer';
+  }
+
+  function buildConnectedDateForCategory(catSlug) {
+    const dt = new Date();
+    if (catSlug === '1-year') dt.setFullYear(dt.getFullYear() - 1);
+    else if (catSlug === '3-years') dt.setFullYear(dt.getFullYear() - 3);
+    else if (catSlug === '5-years-vip') dt.setFullYear(dt.getFullYear() - 5);
+    else if (catSlug === 'months-with-us') dt.setMonth(dt.getMonth() - 3);
+    return formatLocalYmd(dt);
+  }
+
+  function renderTenureCalculatorHtml(prefix, connectedSince) {
+    const t = calculateTenureBreakdown(connectedSince);
+    return `
+      <div class="field-group">
+        <label for="${prefix}ConnectedSince">Connected With Us Since (Date)</label>
+        <input type="date" id="${prefix}ConnectedSince" value="${escapeHtml(t.dateOnly)}" />
+      </div>
+      <div class="inq-tenure-box" id="${prefix}TenureBox">
+        <div class="inq-tenure-box-title">Auto-Calculated Connection Tenure</div>
+        <div class="inq-tenure-units">
+          <div class="inq-tenure-unit"><strong id="${prefix}TenureYears">${t.years}</strong><span>Years</span></div>
+          <div class="inq-tenure-unit"><strong id="${prefix}TenureMonths">${t.months}</strong><span>Months</span></div>
+          <div class="inq-tenure-unit"><strong id="${prefix}TenureDays">${t.days}</strong><span>Days</span></div>
+        </div>
+        <div class="inq-tenure-sub">
+          <span id="${prefix}TenureSummary">${escapeHtml(t.formatted)}</span>
+          <strong id="${prefix}TenureTotalDays" style="color:#fdba74;">Total: ${t.totalDays} days</strong>
+        </div>
+      </div>`;
+  }
+
+  function wireTenureCalculator({ prefix, catSelect, yrsInput }) {
+    const dateInput = document.getElementById(`${prefix}ConnectedSince`);
+    const yEl = document.getElementById(`${prefix}TenureYears`);
+    const mEl = document.getElementById(`${prefix}TenureMonths`);
+    const dEl = document.getElementById(`${prefix}TenureDays`);
+    const sumEl = document.getElementById(`${prefix}TenureSummary`);
+    const totalEl = document.getElementById(`${prefix}TenureTotalDays`);
+
+    function updateDisplayFromDate(autoSelectCat) {
+      if (!dateInput) return;
+      const t = calculateTenureBreakdown(dateInput.value);
+      if (yEl) yEl.textContent = String(t.years);
+      if (mEl) mEl.textContent = String(t.months);
+      if (dEl) dEl.textContent = String(t.days);
+      if (sumEl) sumEl.textContent = t.formatted;
+      if (totalEl) totalEl.textContent = `Total: ${t.totalDays} days`;
+      if (yrsInput) yrsInput.value = String(t.years);
+      if (autoSelectCat && catSelect) {
+        catSelect.value = suggestCategoryFromTenure(t, catSelect.value);
+      }
+    }
+
+    if (dateInput) {
+      dateInput.addEventListener('change', () => updateDisplayFromDate(true));
+      dateInput.addEventListener('input', () => updateDisplayFromDate(true));
+    }
+
+    if (catSelect) {
+      catSelect.addEventListener('change', () => {
+        const val = catSelect.value;
+        if (!dateInput) return;
+        const curTenure = calculateTenureBreakdown(dateInput.value);
+        const needsShift =
+          (val === 'new-customer' && (curTenure.years > 0 || curTenure.months > 0)) ||
+          (val === 'months-with-us' && curTenure.years === 0 && curTenure.months === 0) ||
+          (val === '1-year' && curTenure.years < 1) ||
+          (val === '3-years' && curTenure.years < 3) ||
+          (val === '5-years-vip' && curTenure.years < 5);
+        if (needsShift) {
+          dateInput.value = buildConnectedDateForCategory(val);
+          updateDisplayFromDate(false);
+        }
+      });
+    }
+  }
+
+  function getCompanyFullName() {
+    if (!state.draftContent || !state.draftContent.company) return 'Raman Weightronics';
+    return (
+      `${state.draftContent.company.name || ''} ${state.draftContent.company.nameAccent || ''}`
+        .replace(/\s+/g, ' ')
+        .trim() || 'Sales Team'
+    );
+  }
+
+  function getCatalogProducts() {
+    return (state.draftContent && Array.isArray(state.draftContent.products) ? state.draftContent.products : []).filter(Boolean);
+  }
+
+  function getCatalogCategories() {
+    return (state.draftContent && Array.isArray(state.draftContent.categories) ? state.draftContent.categories : []).filter(Boolean);
+  }
+
+  function getCategoryDisplayName(catId) {
+    const found = getCatalogCategories().find((c) => c.id === catId || c.name === catId);
+    return found ? found.name : catId || 'Industrial Equipment';
+  }
+
+  function normalizeCustomerFields(record) {
+    if (!record) return record;
+    const cat = CUSTOMER_CATEGORIES.some((c) => c.slug === record.customerCategory) ? record.customerCategory : 'new-customer';
+    const rawYears = Number(record.yearsWithUs);
+    const yearsWithUs = Number.isFinite(rawYears) && rawYears >= 0 ? Math.min(80, Math.floor(rawYears)) : 0;
+    const leadStage = LEAD_STAGES.some((l) => l.slug === record.leadStage) ? record.leadStage : record.isLead ? 'standard' : 'none';
+    const isLead = Boolean(record.isLead) || (leadStage !== 'none');
+    return {
+      ...record,
+      customerCategory: cat,
+      yearsWithUs,
+      leadStage,
+      isLead,
+      messageHistory: Array.isArray(record.messageHistory) ? record.messageHistory : []
+    };
+  }
+
+  function updateInquiryBadge() {
+    if (!els.adminInquiryBadge) return;
+    const newCount = state.inquiries.filter((i) => !i.status || i.status === 'new').length;
+    els.adminInquiryBadge.textContent = String(newCount);
+    els.adminInquiryBadge.hidden = newCount === 0;
+  }
+
+  function updateLoginBadge() {
+    if (!els.adminLoginBadge) return;
+    const count = state.buyers.length;
+    els.adminLoginBadge.textContent = String(count);
+    els.adminLoginBadge.hidden = count === 0;
+  }
+
+  async function loadInquiriesFromServer() {
+    let serverList = [];
+    let source = '';
+    try {
+      const data = await apiJson('/api/inquiries', { method: 'GET' });
+      if (data && Array.isArray(data.inquiries)) {
+        serverList = data.inquiries;
+        source = data.source || 'server';
+      }
+    } catch {
+      serverList = [];
+    }
+
+    const localList = readLocalInquiries();
+    const byId = new Map();
+    serverList.forEach((item) => {
+      if (item && item.id) byId.set(item.id, normalizeCustomerFields(item));
+    });
+    localList.forEach((item) => {
+      if (item && item.id && !byId.has(item.id)) {
+        byId.set(item.id, normalizeCustomerFields(item));
+      }
+    });
+
+    const merged = Array.from(byId.values()).sort((a, b) => {
+      const ta = new Date(a.createdAt || 0).getTime() || 0;
+      const tb = new Date(b.createdAt || 0).getTime() || 0;
+      return tb - ta;
+    });
+
+    state.inquiries = merged;
+    state.inquiriesSource = source || (localList.length ? 'browser-local' : 'empty');
+    if (state.selectedInquiryId && !merged.some((i) => i.id === state.selectedInquiryId)) {
+      state.selectedInquiryId = null;
+    }
+    if (!state.selectedInquiryId && merged.length > 0) {
+      state.selectedInquiryId = merged[0].id;
+    }
+    updateInquiryBadge();
+  }
+
+  async function loadBuyersFromServer() {
+    let serverList = [];
+    let source = '';
+    try {
+      const data = await apiJson('/api/buyers', { method: 'GET' });
+      if (data && Array.isArray(data.buyers)) {
+        serverList = data.buyers;
+        source = data.source || 'server';
+      }
+      if (data && data.adminSession) {
+        state.adminSession = data.adminSession;
+      }
+    } catch {
+      serverList = [];
+    }
+
+    const localList = readLocalBuyers();
+    const byKey = new Map();
+    const putBuyer = (raw, fromServer) => {
+      if (!raw) return;
+      const norm = normalizeCustomerFields(raw);
+      const pKey = normalizePhoneMatchKey(norm.phone);
+      const eKey = String(norm.email || '').trim().toLowerCase();
+      const dedupeKey = pKey ? `p:${pKey}` : eKey ? `e:${eKey}` : `id:${norm.id || Math.random()}`;
+      const existing = byKey.get(dedupeKey);
+      if (!existing || fromServer) {
+        byKey.set(dedupeKey, {
+          ...existing,
+          ...norm,
+          id: (existing && existing.id && !fromServer ? existing.id : norm.id) || `BUY-${Date.now().toString(36).toUpperCase()}`
+        });
+      }
+    };
+    localList.forEach((b) => putBuyer(b, false));
+    serverList.forEach((b) => putBuyer(b, true));
+
+    const merged = Array.from(byKey.values()).sort((a, b) => {
+      const ta = new Date(a.lastLoginAt || a.firstLoginAt || 0).getTime() || 0;
+      const tb = new Date(b.lastLoginAt || b.firstLoginAt || 0).getTime() || 0;
+      return tb - ta;
+    });
+
+    state.buyers = merged;
+    state.buyersSource = source || (localList.length ? 'browser-local' : 'empty');
+    if (state.selectedBuyerId && !merged.some((b) => b.id === state.selectedBuyerId)) {
+      state.selectedBuyerId = null;
+    }
+    if (!state.selectedBuyerId && merged.length > 0) {
+      state.selectedBuyerId = merged[0].id;
+    }
+    updateLoginBadge();
+  }
+
+  function findMatchedBuyerForInquiry(inq) {
+    if (!inq) return null;
+    const b = inq.buyer || {};
+    if (inq.customerId) {
+      const byId = state.buyers.find((c) => c.id === inq.customerId);
+      if (byId) return byId;
+    }
+    const pKey = normalizePhoneMatchKey(b.phone);
+    const eKey = String(b.email || '').trim().toLowerCase();
+    return state.buyers.find((c) => {
+      const cp = normalizePhoneMatchKey(c.phone);
+      const ce = String(c.email || '').trim().toLowerCase();
+      return (pKey && cp === pKey) || (eKey && ce === eKey);
+    }) || null;
+  }
+
+  function getLinkedInquiriesForBuyer(buyer) {
+    if (!buyer) return [];
+    const pKey = normalizePhoneMatchKey(buyer.phone);
+    const eKey = String(buyer.email || '').trim().toLowerCase();
+    return state.inquiries.filter((inq) => {
+      if (inq.customerId && buyer.id && inq.customerId === buyer.id) return true;
+      const b = inq.buyer || {};
+      const ip = normalizePhoneMatchKey(b.phone);
+      const ie = String(b.email || '').trim().toLowerCase();
+      return (pKey && ip === pKey) || (eKey && ie === eKey);
+    });
+  }
+
+  function buildCatalogProductBlock(productIds) {
+    const products = getCatalogProducts();
+    const chosen = productIds.length
+      ? products.filter((p) => productIds.includes(p.id) || productIds.includes(p.sku))
+      : [];
+    if (!chosen.length) return '';
+    const storeUrl = window.location.protocol !== 'file:' ? `${window.location.origin}/index.html#products` : '';
+    const lines = chosen.map((p, idx) => {
+      const catName = getCategoryDisplayName(p.category);
+      const parts = [
+        `${idx + 1}. *${p.name}* (SKU: ${p.sku})`,
+        `   Category: ${catName}${p.moq ? ` | MOQ: ${p.moq}` : ''}`
+      ];
+      if (p.shortDesc) parts.push(`   ${p.shortDesc}`);
+      if (Array.isArray(p.highlights) && p.highlights.length) {
+        parts.push(`   Specs: ${p.highlights.slice(0, 3).join(' • ')}`);
+      }
+      return parts.join('\n');
+    });
+    return (
+      `\n\n--- Product Catalog (${chosen.length} Item${chosen.length === 1 ? '' : 's'}) ---\n` +
+      lines.join('\n\n') +
+      (storeUrl ? `\n\nBrowse full specifications online: ${storeUrl}` : '')
+    );
+  }
+
+  function stripCatalogBlock(text) {
+    return String(text || '').replace(/\n*--- Product Catalog \(\d+ Items?\) ---[\s\S]*$/m, '').trimEnd();
+  }
+
+  function buildDirectTemplateMessage(templateKind, opts) {
+    const compName = getCompanyFullName();
+    const contactName = opts.contactName || opts.company || 'Sir/Madam';
+    const catSlug = opts.customerCategory || 'new-customer';
+    const yrs = Number(opts.yearsWithUs) || 0;
+    const itemLines = Array.isArray(opts.items)
+      ? opts.items.map((it, idx) => `${idx + 1}. ${it.name} [${it.sku}] — Qty: ${it.qty}`)
+      : [];
+
+    if (templateKind === 'new-customer') {
+      return [
+        `Hello ${contactName},`,
+        `Welcome to *${compName}*! Thank you for connecting with our B2B Engineering & Supply Desk.`,
+        `As a New Customer, we would be happy to assist you with technical datasheets, GST proforma quotation, and trial/MOQ dispatch timelines.`,
+        itemLines.length ? `Requested items:\n${itemLines.join('\n')}` : `Please let us know which equipment models you need pricing for.`
+      ].join('\n\n');
+    }
+
+    if (templateKind === 'vip-partner') {
+      const tenureNote =
+        yrs >= 5
+          ? `our valued *5+ Years VIP Partner* (${yrs} yrs with us)`
+          : yrs >= 1
+          ? `our valued *${formatCustomerCategoryLabel(catSlug)}* (${yrs} yrs with us)`
+          : `our valued *${formatCustomerCategoryLabel(catSlug)}*`;
+      return [
+        `Hello ${contactName},`,
+        `Warm greetings from *${compName}*! Thank you for your continued trust as ${tenureNote}.`,
+        `We are pleased to extend priority partner pricing, expedited calibration/dispatch, and dedicated bulk credit terms on your upcoming requirements.`
+      ].join('\n\n');
+    }
+
+    if (templateKind === 'catalog') {
+      return [
+        `Hello ${contactName},`,
+        `Please find our selected *${compName}* industrial equipment catalog below with SKU references, key specifications, and MOQ details.`,
+        `Reply with the SKU code(s) and required quantity for a formal GST quotation.`
+      ].join('\n\n');
+    }
+
+    // Default follow-up / inquiry reply
+    return [
+      `Hello ${contactName},`,
+      opts.inquiryId
+        ? `Thank you for your inquiry (${opts.inquiryId}) with *${compName}*.`
+        : `Thank you for connecting with *${compName}*.`,
+      itemLines.length
+        ? `Regarding your requested items:\n${itemLines.join('\n')}\nPlease find our quotation / dispatch update below:`
+        : `Please let us know your required capacity, accuracy, or platform size so we can share a tailored quote.`
+    ].join('\n\n');
+  }
+
+  function renderDirectMessengerCard(opts) {
+    const phoneVal = opts.phone || '';
+    const digits = sanitizePhoneDigits(phoneVal);
+    const categories = getCatalogCategories();
+    const products = getCatalogProducts();
+    const filteredProducts =
+      state.catalogPickerCategory === 'all'
+        ? products
+        : products.filter((p) => p.category === state.catalogPickerCategory);
+    const baseMsg = opts.initialMessage || buildDirectTemplateMessage('followup', opts);
+    const catalogSuffix = state.selectedCatalogSkus.size
+      ? buildCatalogProductBlock(Array.from(state.selectedCatalogSkus))
+      : '';
+    const initialComposed = `${stripCatalogBlock(baseMsg)}${catalogSuffix}`;
+    const history = Array.isArray(opts.messageHistory) ? opts.messageHistory : [];
+
+    return `
+      <div class="panel-card" style="display:grid; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <label style="margin:0; font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#86efac;">
+            Direct Phone, Message &amp; Catalogs
+          </label>
+          ${
+            digits
+              ? `<a href="tel:+${escapeHtml(digits)}" class="inq-quick-btn is-call" style="text-decoration:none;">&#128222; Call</a>`
+              : ''
+          }
+        </div>
+
+        <div class="field-group" style="margin:0;">
+          <label for="crmPhoneInput">Connected Customer Phone / WhatsApp</label>
+          <div class="inq-phone-bar">
+            <input type="text" id="crmPhoneInput" value="${escapeHtml(phoneVal)}" placeholder="+91 98XXXXXXXX" />
+            <button type="button" id="crmSavePhoneBtn" class="btn-mini">Save No.</button>
+          </div>
+        </div>
+
+        <div class="field-group" style="margin:0;">
+          <label>Quick Message Templates</label>
+          <div class="inq-template-strip">
+            <button type="button" class="inq-template-btn" data-crm-tpl="followup">Follow-Up</button>
+            <button type="button" class="inq-template-btn" data-crm-tpl="catalog">Send Catalog</button>
+            <button type="button" class="inq-template-btn" data-crm-tpl="new-customer">New Customer</button>
+            <button type="button" class="inq-template-btn" data-crm-tpl="vip-partner">Multi-Year / VIP</button>
+          </div>
+        </div>
+
+        <div class="inq-catalog-picker">
+          <div class="inq-catalog-head">
+            <select id="crmCatalogCatFilter" aria-label="Filter catalog products by category">
+              <option value="all" ${state.catalogPickerCategory === 'all' ? 'selected' : ''}>All Catalogs (${products.length})</option>
+              ${categories
+                .map(
+                  (c) =>
+                    `<option value="${escapeHtml(c.id)}" ${state.catalogPickerCategory === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+                )
+                .join('')}
+            </select>
+            <button type="button" id="crmCatalogSelectAllBtn" class="btn-mini">All</button>
+            <button type="button" id="crmCatalogClearBtn" class="btn-mini">Clear</button>
+          </div>
+          <div class="inq-catalog-list" id="crmCatalogList">
+            ${
+              filteredProducts.length
+                ? filteredProducts
+                    .map((p) => {
+                      const checked = state.selectedCatalogSkus.has(p.id) || state.selectedCatalogSkus.has(p.sku);
+                      return `
+                      <label class="inq-catalog-item">
+                        <input type="checkbox" class="crm-catalog-check" value="${escapeHtml(p.id)}" ${checked ? 'checked' : ''} />
+                        <div style="min-width:0; flex:1;">
+                          <div class="inq-catalog-item-title">${escapeHtml(p.name)}</div>
+                          <div class="inq-catalog-item-meta">${escapeHtml(p.sku)}${p.moq ? ` • MOQ: ${escapeHtml(p.moq)}` : ''}</div>
+                        </div>
+                      </label>`;
+                    })
+                    .join('')
+                : `<div style="font-size:0.73rem; color:var(--studio-muted); padding:6px;">No products in this category.</div>`
+            }
+          </div>
+          <div style="font-size:0.71rem; color:var(--studio-muted); display:flex; justify-content:space-between;">
+            <span>Selected Catalogs: <strong id="crmSelectedCatalogCount" style="color:#fb923c;">${state.selectedCatalogSkus.size}</strong></span>
+            <span>Auto-appended below</span>
+          </div>
+        </div>
+
+        <div class="field-group" style="margin:0;">
+          <label for="crmMessageText">Direct WhatsApp Message Preview</label>
+          <textarea id="crmMessageText" rows="6" style="font-family:var(--font-mono); font-size:0.73rem; line-height:1.45;">${escapeHtml(initialComposed)}</textarea>
+        </div>
+
+        <button type="button" id="crmSendWaBtn" class="btn-wa-admin" style="width:100%; border:none; cursor:pointer;">
+          Send Directly on WhatsApp &amp; Log &rarr;
+        </button>
+
+        ${
+          history.length
+            ? `<div style="margin-top:4px;">
+                <label style="display:block; font-size:0.71rem; color:var(--studio-muted); margin-bottom:6px; font-weight:700; text-transform:uppercase;">
+                  Sent Messages &amp; Catalogs (${history.length})
+                </label>
+                <div class="inq-msg-history">
+                  ${history
+                    .map(
+                      (m) => `
+                    <div class="inq-msg-log-item">
+                      <div class="inq-msg-log-top">
+                        <span>To: ${escapeHtml(m.toPhone || phoneVal || '-')}</span>
+                        <span>${escapeHtml(formatInquiryDate(m.sentAt))}</span>
+                      </div>
+                      ${
+                        Array.isArray(m.catalogSkus) && m.catalogSkus.length
+                          ? `<div style="font-size:0.68rem; color:#fdba74; margin-bottom:4px;">Catalogs: ${escapeHtml(m.catalogSkus.join(', '))}</div>`
+                          : ''
+                      }
+                      <div class="inq-msg-log-body">${escapeHtml(m.text || '')}</div>
+                    </div>`
+                    )
+                    .join('')}
+                </div>
+              </div>`
+            : ''
+        }
+      </div>`;
+  }
+
+  function wireDirectMessengerHandlers(opts) {
+    const phoneInput = document.getElementById('crmPhoneInput');
+    const savePhoneBtn = document.getElementById('crmSavePhoneBtn');
+    const catSelect = document.getElementById('crmCatalogCatFilter');
+    const catalogListEl = document.getElementById('crmCatalogList');
+    const countEl = document.getElementById('crmSelectedCatalogCount');
+    const msgTextarea = document.getElementById('crmMessageText');
+    const selectAllBtn = document.getElementById('crmCatalogSelectAllBtn');
+    const clearBtn = document.getElementById('crmCatalogClearBtn');
+    const sendBtn = document.getElementById('crmSendWaBtn');
+
+    function syncCatalogSelectionIntoTextarea() {
+      if (countEl) countEl.textContent = String(state.selectedCatalogSkus.size);
+      if (!msgTextarea) return;
+      const base = stripCatalogBlock(msgTextarea.value);
+      const block = buildCatalogProductBlock(Array.from(state.selectedCatalogSkus));
+      msgTextarea.value = `${base}${block}`.trim();
+    }
+
+    function renderCatalogCheckboxesOnly() {
+      if (!catalogListEl) return;
+      const products = getCatalogProducts();
+      const filtered =
+        state.catalogPickerCategory === 'all'
+          ? products
+          : products.filter((p) => p.category === state.catalogPickerCategory);
+      catalogListEl.innerHTML = filtered.length
+        ? filtered
+            .map((p) => {
+              const checked = state.selectedCatalogSkus.has(p.id) || state.selectedCatalogSkus.has(p.sku);
+              return `
+              <label class="inq-catalog-item">
+                <input type="checkbox" class="crm-catalog-check" value="${escapeHtml(p.id)}" ${checked ? 'checked' : ''} />
+                <div style="min-width:0; flex:1;">
+                  <div class="inq-catalog-item-title">${escapeHtml(p.name)}</div>
+                  <div class="inq-catalog-item-meta">${escapeHtml(p.sku)}${p.moq ? ` • MOQ: ${escapeHtml(p.moq)}` : ''}</div>
+                </div>
+              </label>`;
+            })
+            .join('')
+        : `<div style="font-size:0.73rem; color:var(--studio-muted); padding:6px;">No products in this category.</div>`;
+
+      catalogListEl.querySelectorAll('.crm-catalog-check').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const val = chk.value;
+          if (chk.checked) {
+            state.selectedCatalogSkus.add(val);
+          } else {
+            state.selectedCatalogSkus.delete(val);
+          }
+          syncCatalogSelectionIntoTextarea();
+        });
+      });
+    }
+
+    if (catalogListEl) {
+      catalogListEl.querySelectorAll('.crm-catalog-check').forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const val = chk.value;
+          if (chk.checked) {
+            state.selectedCatalogSkus.add(val);
+          } else {
+            state.selectedCatalogSkus.delete(val);
+          }
+          syncCatalogSelectionIntoTextarea();
+        });
+      });
+    }
+
+    if (catSelect) {
+      catSelect.addEventListener('change', () => {
+        state.catalogPickerCategory = catSelect.value;
+        renderCatalogCheckboxesOnly();
+      });
+    }
+
+    if (selectAllBtn) {
+      selectAllBtn.addEventListener('click', () => {
+        const products = getCatalogProducts();
+        const visible =
+          state.catalogPickerCategory === 'all'
+            ? products
+            : products.filter((p) => p.category === state.catalogPickerCategory);
+        visible.forEach((p) => state.selectedCatalogSkus.add(p.id));
+        renderCatalogCheckboxesOnly();
+        syncCatalogSelectionIntoTextarea();
+      });
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        state.selectedCatalogSkus.clear();
+        renderCatalogCheckboxesOnly();
+        syncCatalogSelectionIntoTextarea();
+      });
+    }
+
+    document.querySelectorAll('[data-crm-tpl]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tpl = btn.getAttribute('data-crm-tpl');
+        if (tpl === 'catalog' && state.selectedCatalogSkus.size === 0) {
+          const products = getCatalogProducts();
+          const visible =
+            state.catalogPickerCategory === 'all'
+              ? products
+              : products.filter((p) => p.category === state.catalogPickerCategory);
+          visible.slice(0, 8).forEach((p) => state.selectedCatalogSkus.add(p.id));
+          renderCatalogCheckboxesOnly();
+        }
+        const msg = buildDirectTemplateMessage(tpl, opts);
+        const block = state.selectedCatalogSkus.size ? buildCatalogProductBlock(Array.from(state.selectedCatalogSkus)) : '';
+        if (msgTextarea) {
+          msgTextarea.value = `${msg}${block}`;
+        }
+        if (countEl) countEl.textContent = String(state.selectedCatalogSkus.size);
+      });
+    });
+
+    if (savePhoneBtn && phoneInput) {
+      savePhoneBtn.addEventListener('click', async () => {
+        const nextPhone = phoneInput.value.trim();
+        await opts.onSavePhone(nextPhone);
+      });
+    }
+
+    if (sendBtn && phoneInput && msgTextarea) {
+      sendBtn.addEventListener('click', async () => {
+        const phone = phoneInput.value.trim();
+        const digits = sanitizePhoneDigits(phone);
+        if (!digits || digits.length < 7) {
+          showToast('Enter a valid customer WhatsApp phone number first');
+          phoneInput.focus();
+          return;
+        }
+        const text = msgTextarea.value.trim();
+        if (!text) {
+          showToast('Enter or choose a message / catalog to send');
+          msgTextarea.focus();
+          return;
+        }
+        const url = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+        window.open(url, '_blank', 'noopener,noreferrer');
+
+        const selectedNamesOrSkus = getCatalogProducts()
+          .filter((p) => state.selectedCatalogSkus.has(p.id) || state.selectedCatalogSkus.has(p.sku))
+          .map((p) => p.sku || p.name);
+
+        await opts.onLogSentMessage({
+          toPhone: phone,
+          text,
+          catalogSkus: selectedNamesOrSkus
+        });
+      });
+    }
+  }
+
+  function getFilteredInquiries() {
+    const q = state.inquiryFilter.trim().toLowerCase();
+    return state.inquiries.filter((inq) => {
+      const st = inq.status || 'new';
+      if (state.inquiryStatusFilter !== 'all' && st !== state.inquiryStatusFilter) return false;
+      if (state.inquirySourceFilter !== 'all' && inq.source !== state.inquirySourceFilter) return false;
+      if (state.inquiryLeadFilter === 'leads' && !inq.isLead) return false;
+      if (state.inquiryLeadFilter === 'non-leads' && inq.isLead) return false;
+      if (
+        state.inquiryLeadFilter !== 'all' &&
+        state.inquiryLeadFilter !== 'leads' &&
+        state.inquiryLeadFilter !== 'non-leads' &&
+        inq.leadStage !== state.inquiryLeadFilter
+      ) {
+        return false;
+      }
+      if (state.inquiryCatFilter !== 'all' && (inq.customerCategory || 'new-customer') !== state.inquiryCatFilter) {
+        return false;
+      }
+      if (!matchesDateCategoryFilter(inq.createdAt, state.inquiryDateFilter, state.inquiryCustomDate)) {
+        return false;
+      }
+      if (state.inquiryProductCatFilter !== 'all') {
+        const wanted = state.inquiryProductCatFilter.toLowerCase();
+        const catObj = getCatalogCategories().find((c) => c.id === state.inquiryProductCatFilter);
+        const wantedName = catObj && catObj.name ? catObj.name.toLowerCase() : wanted;
+        const inqCatText = String(inq.category || '').toLowerCase();
+        const itemCats = (inq.items || []).map((it) => String(it.categoryName || '').toLowerCase());
+        const hit =
+          inqCatText === wanted ||
+          inqCatText.includes(wantedName) ||
+          itemCats.some((cn) => cn === wantedName || cn.includes(wantedName));
+        if (!hit) return false;
+      }
+      if (!q) return true;
+      const b = inq.buyer || {};
+      const itemText = (inq.items || []).map((it) => `${it.name} ${it.sku} ${it.categoryName}`).join(' ');
+      const haystack = `${inq.id} ${inq.subject || ''} ${inq.category || ''} ${formatCustomerCategoryLabel(inq.customerCategory)} ${b.name || ''} ${b.company || ''} ${b.phone || ''} ${b.email || ''} ${b.notes || ''} ${itemText} ${inq.messageText || ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }
+
+  function buildBuyerReplyWhatsappUrl(inq) {
+    const b = inq.buyer || {};
+    const buyerDigits = sanitizePhoneDigits(b.phone);
+    if (!buyerDigits) return '';
+    const msg = buildDirectTemplateMessage('followup', {
+      contactName: b.name || b.company,
+      company: b.company,
+      inquiryId: inq.id,
+      customerCategory: inq.customerCategory,
+      yearsWithUs: inq.yearsWithUs,
+      items: inq.items
+    });
+    return `https://wa.me/${buyerDigits}?text=${encodeURIComponent(msg)}`;
+  }
+
+  function getOriginalWhatsappUrl(inq) {
+    if (inq.whatsappUrl) return inq.whatsappUrl;
+    const compWa = sanitizePhoneDigits(
+      (state.draftContent && state.draftContent.company && state.draftContent.company.whatsappNumber) || '919820011220'
+    );
+    return `https://wa.me/${compWa}?text=${encodeURIComponent(inq.messageText || inq.subject || 'B2B Inquiry')}`;
+  }
+
+  function formatInquiryPlainText(inq) {
+    const b = inq.buyer || {};
+    const items = (inq.items || [])
+      .map((it, i) => `  ${i + 1}. ${it.name} [${it.sku}] (${it.categoryName || '-'}) x ${it.qty}`)
+      .join('\n');
+    const leadLabel = formatLeadStageLabel(inq.leadStage, inq.isLead) || 'No';
+    return [
+      `Inquiry ID: ${inq.id}`,
+      `Date: ${formatInquiryDate(inq.createdAt)}`,
+      `Source: ${formatInquirySource(inq.source)}`,
+      `Status: ${formatInquiryStatusLabel(inq.status)}`,
+      `Lead: ${leadLabel}`,
+      `Customer Category: ${formatCustomerCategoryLabel(inq.customerCategory)} (${formatYearsWithUsTag(inq.yearsWithUs)})`,
+      `Subject: ${inq.subject || '-'}`,
+      `Buyer Name: ${b.name || '-'}`,
+      `Company: ${b.company || '-'}`,
+      `Phone: ${b.phone || '-'}`,
+      `Email: ${b.email || '-'}`,
+      `Notes: ${b.notes || '-'}`,
+      items ? `Bundled SKUs:\n${items}` : `Category: ${inq.category || '-'}`,
+      `WhatsApp Message:\n${inq.messageText || '-'}`,
+      inq.adminNotes ? `Admin Notes: ${inq.adminNotes}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  function exportInquiriesCsv(rows) {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = [
+      'Inquiry ID',
+      'Date',
+      'Relative Date',
+      'Status',
+      'Lead Status',
+      'Customer Category',
+      'Connected Since',
+      'Connected Duration',
+      'Years With Us',
+      'Source',
+      'Subject',
+      'Buyer Name',
+      'Company',
+      'Phone',
+      'Email',
+      'Delivery / Buyer Notes',
+      'Total SKUs',
+      'Total Units',
+      'Items Summary',
+      'WhatsApp Message',
+      'Admin Notes',
+      'Messages Sent Count'
+    ];
+    const lines = [headers.map(esc).join(',')];
+    rows.forEach((inq) => {
+      const b = inq.buyer || {};
+      const connSince = getEffectiveConnectedSince(inq);
+      const tenure = calculateTenureBreakdown(connSince);
+      const itemsSummary = (inq.items || []).map((it) => `${it.sku}: ${it.name} (x${it.qty})`).join(' | ');
+      lines.push(
+        [
+          inq.id,
+          formatInquiryDate(inq.createdAt),
+          getRelativeDateCategoryLabel(inq.createdAt),
+          formatInquiryStatusLabel(inq.status),
+          formatLeadStageLabel(inq.leadStage, inq.isLead) || 'Not Lead',
+          formatCustomerCategoryLabel(inq.customerCategory),
+          connSince,
+          tenure.formatted,
+          tenure.years,
+          formatInquirySource(inq.source),
+          inq.subject || '',
+          b.name || '',
+          b.company || '',
+          b.phone || '',
+          b.email || '',
+          b.notes || '',
+          inq.totalSkus || 0,
+          inq.totalUnits || 0,
+          itemsSummary,
+          inq.messageText || '',
+          inq.adminNotes || '',
+          Array.isArray(inq.messageHistory) ? inq.messageHistory.length : 0
+        ]
+          .map(esc)
+          .join(',')
+      );
+    });
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `whatsapp-inquiries-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported WhatsApp inquiries CSV');
+  }
+
+  async function saveInquiryUpdate(inq, patchPayload, toastMsg) {
+    Object.assign(inq, normalizeCustomerFields({ ...inq, ...patchPayload }));
+    if (patchPayload.buyerPhone !== undefined) {
+      inq.buyer = { ...(inq.buyer || {}), phone: patchPayload.buyerPhone };
+    }
+    writeLocalInquiries(state.inquiries);
+    updateInquiryBadge();
+
+    // Cross-sync matching buyer profile if present
+    const matchedBuyer = findMatchedBuyerForInquiry(inq);
+    if (matchedBuyer) {
+      if (patchPayload.isLead !== undefined) matchedBuyer.isLead = Boolean(patchPayload.isLead);
+      if (patchPayload.leadStage !== undefined) matchedBuyer.leadStage = patchPayload.leadStage;
+      if (patchPayload.customerCategory !== undefined) matchedBuyer.customerCategory = patchPayload.customerCategory;
+      if (patchPayload.yearsWithUs !== undefined) matchedBuyer.yearsWithUs = patchPayload.yearsWithUs;
+      if (patchPayload.connectedSince !== undefined) matchedBuyer.connectedSince = patchPayload.connectedSince;
+      if (patchPayload.buyerPhone !== undefined && patchPayload.buyerPhone) matchedBuyer.phone = patchPayload.buyerPhone;
+      writeLocalBuyers(state.buyers);
+    }
+
+    try {
+      const resp = await apiJson('/api/inquiries', {
+        method: 'PATCH',
+        body: JSON.stringify({ id: inq.id, ...patchPayload })
+      });
+      if (resp && resp.inquiry) {
+        const idx = state.inquiries.findIndex((i) => i.id === inq.id);
+        if (idx >= 0) state.inquiries[idx] = normalizeCustomerFields(resp.inquiry);
+        writeLocalInquiries(state.inquiries);
+      }
+      if (
+        matchedBuyer &&
+        (patchPayload.isLead !== undefined ||
+          patchPayload.customerCategory !== undefined ||
+          patchPayload.yearsWithUs !== undefined ||
+          patchPayload.connectedSince !== undefined ||
+          patchPayload.appendMessage)
+      ) {
+        const buyerPatch = { id: matchedBuyer.id };
+        if (patchPayload.isLead !== undefined) buyerPatch.isLead = patchPayload.isLead;
+        if (patchPayload.leadStage !== undefined) buyerPatch.leadStage = patchPayload.leadStage;
+        if (patchPayload.customerCategory !== undefined) buyerPatch.customerCategory = patchPayload.customerCategory;
+        if (patchPayload.yearsWithUs !== undefined) buyerPatch.yearsWithUs = patchPayload.yearsWithUs;
+        if (patchPayload.connectedSince !== undefined) buyerPatch.connectedSince = patchPayload.connectedSince;
+        if (patchPayload.appendMessage) buyerPatch.appendMessage = patchPayload.appendMessage;
+        apiJson('/api/buyers', { method: 'PATCH', body: JSON.stringify(buyerPatch) }).catch(() => {});
+      }
+      if (toastMsg) showToast(toastMsg);
+    } catch (err) {
+      showToast(`Saved locally (${err.message})`);
+    }
+  }
+
+  function renderInquiriesStage() {
+    if (!els.inquiriesStage) return;
+    const filtered = getFilteredInquiries();
+    const totalCount = state.inquiries.length;
+    const todayCount = state.inquiries.filter((i) => matchesDateCategoryFilter(i.createdAt, 'today', '')).length;
+    const yesterdayCount = state.inquiries.filter((i) => matchesDateCategoryFilter(i.createdAt, 'yesterday', '')).length;
+    const leadCount = state.inquiries.filter((i) => i.isLead).length;
+    const retainedCount = state.inquiries.filter((i) => i.customerCategory && i.customerCategory !== 'new-customer').length;
+    const catalogCategories = getCatalogCategories();
+
+    els.inquiriesStage.innerHTML = `
+      <div class="inq-stage-head">
+        <div>
+          <h2>WhatsApp Inquiries, Categories &amp; Direct Messaging</h2>
+          <div class="inq-stage-sub">
+            Filter by Today, Yesterday, Date, Product Category, Customer Tenure (Years/Months/Days), and Leads — and message or send catalogs directly.
+          </div>
+        </div>
+        <div class="inq-head-actions">
+          <button type="button" id="refreshInqBtn" class="btn-mini">Refresh</button>
+          <button type="button" id="exportInqCsvBtn" class="btn-mini btn-mini-primary" ${filtered.length === 0 ? 'disabled' : ''}>Export CSV</button>
+        </div>
+      </div>
+
+      <div class="inq-stats-grid cols-5">
+        <div class="inq-stat-card"><span>Total Inquiries</span><strong>${totalCount}</strong></div>
+        <div class="inq-stat-card"><span>Today</span><strong style="color:#4ade80;">${todayCount}</strong></div>
+        <div class="inq-stat-card"><span>Yesterday</span><strong style="color:#7dd3fc;">${yesterdayCount}</strong></div>
+        <div class="inq-stat-card"><span>Marked Leads ★</span><strong style="color:#fcd34d;">${leadCount}</strong></div>
+        <div class="inq-stat-card"><span>Months / 1+ Yr</span><strong style="color:#fb923c;">${retainedCount}</strong></div>
+      </div>
+
+      ${renderDateCategoryStrip('inq', state.inquiries, (i) => i.createdAt, state.inquiryDateFilter, state.inquiryCustomDate)}
+
+      <div class="inq-toolbar cols-6">
+        <input type="search" id="inqSearchInput" placeholder="Search ID, buyer, phone, SKU..." value="${escapeHtml(state.inquiryFilter)}" />
+        <select id="inqStatusSelect" aria-label="Filter by inquiry status">
+          <option value="all" ${state.inquiryStatusFilter === 'all' ? 'selected' : ''}>All Statuses</option>
+          <option value="new" ${state.inquiryStatusFilter === 'new' ? 'selected' : ''}>New</option>
+          <option value="in-progress" ${state.inquiryStatusFilter === 'in-progress' ? 'selected' : ''}>In Progress</option>
+          <option value="quoted" ${state.inquiryStatusFilter === 'quoted' ? 'selected' : ''}>Quoted</option>
+          <option value="closed" ${state.inquiryStatusFilter === 'closed' ? 'selected' : ''}>Closed</option>
+        </select>
+        <select id="inqProductCatSelect" aria-label="Filter by product equipment category">
+          <option value="all" ${state.inquiryProductCatFilter === 'all' ? 'selected' : ''}>All Equipment Categories</option>
+          ${catalogCategories
+            .map(
+              (c) => `<option value="${escapeHtml(c.id)}" ${state.inquiryProductCatFilter === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+            )
+            .join('')}
+        </select>
+        <select id="inqLeadSelect" aria-label="Filter by lead status">
+          <option value="all" ${state.inquiryLeadFilter === 'all' ? 'selected' : ''}>All Leads</option>
+          <option value="leads" ${state.inquiryLeadFilter === 'leads' ? 'selected' : ''}>All Leads ★</option>
+          <option value="hot" ${state.inquiryLeadFilter === 'hot' ? 'selected' : ''}>Hot Lead</option>
+          <option value="warm" ${state.inquiryLeadFilter === 'warm' ? 'selected' : ''}>Warm Lead</option>
+          <option value="qualified" ${state.inquiryLeadFilter === 'qualified' ? 'selected' : ''}>Qualified</option>
+          <option value="converted" ${state.inquiryLeadFilter === 'converted' ? 'selected' : ''}>Converted</option>
+          <option value="non-leads" ${state.inquiryLeadFilter === 'non-leads' ? 'selected' : ''}>Non-Leads</option>
+        </select>
+        <select id="inqCatSelect" aria-label="Filter by customer tenure category">
+          <option value="all" ${state.inquiryCatFilter === 'all' ? 'selected' : ''}>Customer Categories</option>
+          ${CUSTOMER_CATEGORIES.map(
+            (c) => `<option value="${escapeHtml(c.slug)}" ${state.inquiryCatFilter === c.slug ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
+          ).join('')}
+        </select>
+        <select id="inqSourceSelect" aria-label="Filter by inquiry source">
+          <option value="all" ${state.inquirySourceFilter === 'all' ? 'selected' : ''}>All Sources</option>
+          <option value="quote-drawer" ${state.inquirySourceFilter === 'quote-drawer' ? 'selected' : ''}>Quote Bundle</option>
+          <option value="product-card" ${state.inquirySourceFilter === 'product-card' ? 'selected' : ''}>Product Card</option>
+          <option value="spec-modal" ${state.inquirySourceFilter === 'spec-modal' ? 'selected' : ''}>Spec Modal</option>
+          <option value="contact-form" ${state.inquirySourceFilter === 'contact-form' ? 'selected' : ''}>Contact Form</option>
+        </select>
+      </div>
+
+      <div class="inq-list-scroll" id="inqListScroll">
+        ${
+          filtered.length === 0
+            ? `<div class="inq-empty-box">
+                <strong style="display:block; color:var(--studio-text); margin-bottom:6px;">No matching WhatsApp inquiries</strong>
+                <span style="font-size:0.82rem;">Try clearing date/category filters or submit an inquiry from the storefront.</span>
+              </div>`
+            : filtered
+                .map((inq) => {
+                  const b = inq.buyer || {};
+                  const st = inq.status || 'new';
+                  const cat = inq.customerCategory || 'new-customer';
+                  const leadText = formatLeadStageLabel(inq.leadStage, inq.isLead);
+                  const isSelected = state.selectedInquiryId === inq.id;
+                  const phoneDigits = sanitizePhoneDigits(b.phone);
+                  const buyerSummary = [b.name, b.company, b.phone].filter(Boolean).join(' • ') || 'Anonymous visitor';
+                  const waHref = buildBuyerReplyWhatsappUrl(inq) || getOriginalWhatsappUrl(inq);
+                  const sentCount = Array.isArray(inq.messageHistory) ? inq.messageHistory.length : 0;
+                  const relDate = getRelativeDateCategoryLabel(inq.createdAt);
+                  const tenure = calculateTenureBreakdown(getEffectiveConnectedSince(inq), inq.createdAt);
+                  return `
+                  <article class="inq-row-card ${isSelected ? 'is-selected' : ''}" data-select-inq="${escapeHtml(inq.id)}">
+                    <div style="min-width:0; flex:1;">
+                      <div class="inq-row-top">
+                        <span class="inq-id-mono">${escapeHtml(inq.id)}</span>
+                        <span class="inq-date-badge">${escapeHtml(relDate)}</span>
+                        <span class="inq-source-chip">${escapeHtml(formatInquirySource(inq.source))}</span>
+                        <span class="inq-status-pill st-${escapeHtml(st)}">${escapeHtml(formatInquiryStatusLabel(st))}</span>
+                        <span class="inq-cat-badge cat-${escapeHtml(cat)}">${escapeHtml(formatCustomerCategoryLabel(cat))}</span>
+                        ${
+                          leadText
+                            ? `<span class="inq-lead-badge stage-${escapeHtml(inq.leadStage || 'standard')}">&#9733; ${escapeHtml(leadText)}</span>`
+                            : ''
+                        }
+                      </div>
+                      <div class="inq-row-subject">${escapeHtml(inq.subject || 'WhatsApp Inquiry')}</div>
+                      <div class="inq-row-meta">
+                        <span>${escapeHtml(buyerSummary)}</span>
+                        <span class="inq-tenure-chip">Connected: ${escapeHtml(tenure.formatted)}</span>
+                        ${inq.totalSkus ? `<span>${inq.totalSkus} SKU(s) &bull; ${inq.totalUnits} Unit(s)</span>` : ''}
+                        ${sentCount ? `<span style="color:#86efac;">&#10003; ${sentCount} sent</span>` : ''}
+                      </div>
+                    </div>
+                    <div class="inq-row-right">
+                      <span class="inq-row-time">${escapeHtml(formatInquiryDate(inq.createdAt))}</span>
+                      <div class="inq-row-actions">
+                        <button type="button" class="inq-quick-btn ${inq.isLead ? 'is-active' : ''}" data-quick-lead-inq="${escapeHtml(inq.id)}" data-inq-stop title="Toggle Lead Status">
+                          ${inq.isLead ? '&#9733; Lead' : '&#9734; Lead'}
+                        </button>
+                        ${
+                          phoneDigits
+                            ? `<a href="tel:+${escapeHtml(phoneDigits)}" class="inq-quick-btn is-call" data-inq-stop>&#128222; Call</a>`
+                            : ''
+                        }
+                        <a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer" class="inq-quick-btn is-wa" data-inq-stop>
+                          WhatsApp &rarr;
+                        </a>
+                      </div>
+                    </div>
+                  </article>`;
+                })
+                .join('')
+        }
+      </div>`;
+
+    document.getElementById('refreshInqBtn').addEventListener('click', async () => {
+      await Promise.all([loadInquiriesFromServer(), loadBuyersFromServer()]);
+      renderInquiriesStage();
+      renderInquiryDetailPanel();
+      showToast('Inquiries & customer data refreshed');
+    });
+
+    const csvBtn = document.getElementById('exportInqCsvBtn');
+    if (csvBtn) {
+      csvBtn.addEventListener('click', () => exportInquiriesCsv(filtered));
+    }
+
+    wireDateCategoryStrip('inq', (nextFilter, nextCustom) => {
+      state.inquiryDateFilter = nextFilter;
+      state.inquiryCustomDate = nextCustom;
+      renderInquiriesStage();
+    });
+
+    document.getElementById('inqSearchInput').addEventListener('input', (e) => {
+      state.inquiryFilter = e.target.value;
+      renderInquiriesStage();
+    });
+
+    document.getElementById('inqStatusSelect').addEventListener('change', (e) => {
+      state.inquiryStatusFilter = e.target.value;
+      renderInquiriesStage();
+    });
+
+    document.getElementById('inqProductCatSelect').addEventListener('change', (e) => {
+      state.inquiryProductCatFilter = e.target.value;
+      renderInquiriesStage();
+    });
+
+    document.getElementById('inqLeadSelect').addEventListener('change', (e) => {
+      state.inquiryLeadFilter = e.target.value;
+      renderInquiriesStage();
+    });
+
+    document.getElementById('inqCatSelect').addEventListener('change', (e) => {
+      state.inquiryCatFilter = e.target.value;
+      renderInquiriesStage();
+    });
+
+    document.getElementById('inqSourceSelect').addEventListener('change', (e) => {
+      state.inquirySourceFilter = e.target.value;
+      renderInquiriesStage();
+    });
+
+    els.inquiriesStage.querySelectorAll('[data-inq-stop]').forEach((el) => {
+      el.addEventListener('click', (e) => e.stopPropagation());
+    });
+
+    els.inquiriesStage.querySelectorAll('[data-quick-lead-inq]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-quick-lead-inq');
+        const target = state.inquiries.find((item) => item.id === id);
+        if (!target) return;
+        const nextIsLead = !target.isLead;
+        const nextStage = nextIsLead ? (target.leadStage && target.leadStage !== 'none' ? target.leadStage : 'standard') : 'none';
+        await saveInquiryUpdate(
+          target,
+          { isLead: nextIsLead, leadStage: nextStage },
+          nextIsLead ? 'Marked as Lead ★' : 'Lead mark removed'
+        );
+        renderInquiriesStage();
+        if (state.selectedInquiryId === id) renderInquiryDetailPanel();
+      });
+    });
+
+    els.inquiriesStage.querySelectorAll('[data-select-inq]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const nextId = card.getAttribute('data-select-inq');
+        if (state.selectedInquiryId !== nextId) {
+          state.selectedCatalogSkus.clear();
+        }
+        state.selectedInquiryId = nextId;
+        renderInquiriesStage();
+        renderInquiryDetailPanel();
+      });
+    });
+  }
+
+  function renderInquiryDetailPanel() {
+    const inq = state.inquiries.find((i) => i.id === state.selectedInquiryId);
+    if (!inq) {
+      els.propertiesPanel.innerHTML = `
+        <div class="panel-header">
+          <div class="panel-eyebrow">WhatsApp Inquiries</div>
+          <h2>Inquiry Details</h2>
+        </div>
+        <div class="panel-card">
+          <p style="font-size:0.84rem; color:var(--studio-muted); line-height:1.55;">
+            Select any WhatsApp inquiry on the left to connect with the buyer phone number, send catalogs directly, mark as Lead, and classify customer tenure.
+          </p>
+        </div>`;
+      return;
+    }
+
+    const b = inq.buyer || {};
+    const st = inq.status || 'new';
+    const cat = inq.customerCategory || 'new-customer';
+    const effConnectedSince = getEffectiveConnectedSince(inq);
+    const computedTenure = calculateTenureBreakdown(effConnectedSince, inq.createdAt);
+    const leadStage = inq.leadStage || (inq.isLead ? 'standard' : 'none');
+    const origUrl = getOriginalWhatsappUrl(inq);
+    const items = inq.items || [];
+    const matchedBuyer = findMatchedBuyerForInquiry(inq);
+
+    const messengerOpts = {
+      phone: b.phone || '',
+      contactName: b.name || b.company || '',
+      company: b.company || '',
+      inquiryId: inq.id,
+      customerCategory: cat,
+      yearsWithUs: computedTenure.years,
+      items,
+      messageHistory: inq.messageHistory || [],
+      onSavePhone: async (nextPhone) => {
+        await saveInquiryUpdate(inq, { buyerPhone: nextPhone }, 'Connected phone updated');
+        renderInquiriesStage();
+        renderInquiryDetailPanel();
+      },
+      onLogSentMessage: async (msgEntry) => {
+        await saveInquiryUpdate(inq, { appendMessage: msgEntry }, 'Message logged & WhatsApp opened');
+        renderInquiriesStage();
+        renderInquiryDetailPanel();
+      }
+    };
+
+    els.propertiesPanel.innerHTML = `
+      <div class="panel-header">
+        <div class="panel-eyebrow">${escapeHtml(formatInquirySource(inq.source))}</div>
+        <h2>${escapeHtml(inq.id)}</h2>
+      </div>
+
+      ${renderDirectMessengerCard(messengerOpts)}
+
+      <div class="panel-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <label style="margin:0; font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#fdba74;">
+            Lead, Tenure &amp; Customer Category
+          </label>
+          <button type="button" id="toggleInqLeadBtn" class="inq-quick-btn ${inq.isLead ? 'is-active' : ''}">
+            ${inq.isLead ? '&#9733; Marked Lead' : '&#9734; Mark as Lead'}
+          </button>
+        </div>
+        ${renderTenureCalculatorHtml('inq', effConnectedSince)}
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="inqDetailCategory">Customer Category</label>
+            <select id="inqDetailCategory">
+              ${CUSTOMER_CATEGORIES.map(
+                (c) => `<option value="${escapeHtml(c.slug)}" ${cat === c.slug ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="inqYearsWithUs">Years With Us</label>
+            <input type="number" id="inqYearsWithUs" min="0" max="80" value="${escapeHtml(computedTenure.years)}" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="inqLeadStage">Lead Stage</label>
+            <select id="inqLeadStage">
+              ${LEAD_STAGES.map(
+                (l) => `<option value="${escapeHtml(l.slug)}" ${leadStage === l.slug ? 'selected' : ''}>${escapeHtml(l.label)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="inqDetailStatus">Inquiry Status</label>
+            <select id="inqDetailStatus">
+              <option value="new" ${st === 'new' ? 'selected' : ''}>New</option>
+              <option value="in-progress" ${st === 'in-progress' ? 'selected' : ''}>In Progress</option>
+              <option value="quoted" ${st === 'quoted' ? 'selected' : ''}>Quoted</option>
+              <option value="closed" ${st === 'closed' ? 'selected' : ''}>Closed</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="inqAdminNotes">Internal Admin Notes</label>
+          <textarea id="inqAdminNotes" placeholder="Quote reference, quoted price, dispatch status...">${escapeHtml(inq.adminNotes || '')}</textarea>
+        </div>
+        <div style="display:grid; gap:7px;">
+          <button type="button" id="saveInqMetaBtn" class="btn-mini btn-mini-primary" style="width:100%; padding:9px;">
+            Save CRM, Status &amp; Category
+          </button>
+          <button type="button" id="syncInqToBuyerBtn" class="btn-mini" style="width:100%;">
+            ${matchedBuyer ? 'View / Sync Customer in Logins Tab &rarr;' : '+ Save Buyer to Customer Logins Directory'}
+          </button>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="field-group"><label>Buyer &amp; Inquiry Summary</label></div>
+        <div class="inq-detail-kv">
+          <div><span>Timestamp</span><strong>${escapeHtml(formatInquiryDate(inq.createdAt))}</strong></div>
+          <div><span>Buyer Name</span><strong>${escapeHtml(b.name || 'Not provided')}</strong></div>
+          <div><span>Company / Plant</span><strong>${escapeHtml(b.company || 'Not provided')}</strong></div>
+          <div><span>Phone / WhatsApp</span><strong>${escapeHtml(b.phone || 'Not provided')}</strong></div>
+          <div><span>Email</span><strong>${escapeHtml(b.email || 'Not provided')}</strong></div>
+          <div><span>Category / Subject</span><strong>${escapeHtml(inq.category || inq.subject || '-')}</strong></div>
+          <div><span>Notes / City</span><strong>${escapeHtml(b.notes || 'None')}</strong></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px;">
+          <button type="button" id="copyInqDetailsBtn" class="btn-mini">Copy Full Details</button>
+          <a href="${escapeHtml(origUrl)}" target="_blank" rel="noopener noreferrer" class="btn-mini" style="text-align:center; text-decoration:none;">
+            Original WA Link
+          </a>
+        </div>
+        <button type="button" id="deleteInqBtn" class="btn-mini btn-mini-danger" style="width:100%; margin-top:8px;">Delete Inquiry</button>
+      </div>
+
+      <div class="panel-card">
+        <div class="field-group">
+          <label>Requested SKUs (${items.length} &bull; ${inq.totalUnits || 0} Units)</label>
+        </div>
+        ${
+          items.length
+            ? `<div class="inq-sku-list">
+                ${items
+                  .map(
+                    (it) => `
+                  <div class="inq-sku-item">
+                    <div class="inq-sku-item-top">
+                      <span>${escapeHtml(it.name)}</span>
+                      <span style="color:#4ade80; flex-shrink:0;">Qty: ${escapeHtml(it.qty)}</span>
+                    </div>
+                    <div class="inq-sku-item-sub">${escapeHtml(it.sku)} &bull; ${escapeHtml(it.categoryName || '')}</div>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+            : `<p style="font-size:0.78rem; color:var(--studio-muted);">No specific SKUs attached (general / contact form inquiry).</p>`
+        }
+      </div>
+
+      <div class="panel-card">
+        <div class="field-group"><label>Original Incoming Inquiry Message</label></div>
+        <pre class="inq-message-pre">${escapeHtml(inq.messageText || '(No message text captured)')}</pre>
+      </div>`;
+
+    wireDirectMessengerHandlers(messengerOpts);
+
+    const catSelect = document.getElementById('inqDetailCategory');
+    const yrsInput = document.getElementById('inqYearsWithUs');
+    const stageSelect = document.getElementById('inqLeadStage');
+
+    wireTenureCalculator({ prefix: 'inq', catSelect, yrsInput });
+
+    document.getElementById('toggleInqLeadBtn').addEventListener('click', async () => {
+      const nextIsLead = !inq.isLead;
+      const nextStage = nextIsLead ? (inq.leadStage && inq.leadStage !== 'none' ? inq.leadStage : 'standard') : 'none';
+      await saveInquiryUpdate(
+        inq,
+        { isLead: nextIsLead, leadStage: nextStage },
+        nextIsLead ? 'Marked as Lead ★' : 'Lead mark removed'
+      );
+      renderInquiriesStage();
+      renderInquiryDetailPanel();
+    });
+
+    document.getElementById('copyInqDetailsBtn').addEventListener('click', () => {
+      const txt = formatInquiryPlainText(inq);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => showToast('Copied full inquiry details')).catch(() => {});
+      }
+    });
+
+    document.getElementById('saveInqMetaBtn').addEventListener('click', async () => {
+      const nextStatus = document.getElementById('inqDetailStatus').value;
+      const nextNotes = document.getElementById('inqAdminNotes').value.trim();
+      const nextCategory = catSelect.value;
+      const connSinceEl = document.getElementById('inqConnectedSince');
+      const nextConnSince = connSinceEl ? connSinceEl.value : effConnectedSince;
+      const recalc = calculateTenureBreakdown(nextConnSince);
+      const nextYears = Math.max(0, Math.min(80, parseInt(yrsInput.value, 10) || recalc.years));
+      const nextStage = stageSelect.value;
+      const nextIsLead = nextStage !== 'none';
+
+      await saveInquiryUpdate(
+        inq,
+        {
+          status: nextStatus,
+          adminNotes: nextNotes,
+          customerCategory: nextCategory,
+          yearsWithUs: String(nextYears),
+          connectedSince: recalc.dateOnly,
+          leadStage: nextStage,
+          isLead: nextIsLead
+        },
+        'Inquiry CRM, tenure & category saved'
+      );
+      renderInquiriesStage();
+      renderInquiryDetailPanel();
+    });
+
+    document.getElementById('syncInqToBuyerBtn').addEventListener('click', async () => {
+      if (matchedBuyer) {
+        state.selectedBuyerId = matchedBuyer.id;
+        state.selectedCatalogSkus.clear();
+        setActiveTab('logins');
+        return;
+      }
+      const nextCategory = catSelect.value;
+      const connSinceEl = document.getElementById('inqConnectedSince');
+      const nextConnSince = connSinceEl ? connSinceEl.value : effConnectedSince;
+      const nextYears = Math.max(0, Math.min(80, parseInt(yrsInput.value, 10) || 0));
+      const nextStage = stageSelect.value;
+      const payload = {
+        name: b.name || b.company || 'Customer',
+        company: b.company || '',
+        phone: (document.getElementById('crmPhoneInput') && document.getElementById('crmPhoneInput').value.trim()) || b.phone || '',
+        email: b.email || '',
+        customerCategory: nextCategory,
+        yearsWithUs: String(nextYears),
+        connectedSince: nextConnSince,
+        leadStage: nextStage,
+        isLead: nextStage !== 'none',
+        notes: document.getElementById('inqAdminNotes').value.trim() || b.notes || '',
+        source: 'inquiry'
+      };
+      if (!payload.phone && !payload.email) {
+        showToast('Add a phone number or email before saving to Customer Directory');
+        return;
+      }
+      try {
+        const res = await apiJson('/api/buyers', { method: 'POST', body: JSON.stringify(payload) });
+        if (res && res.buyer) {
+          await saveInquiryUpdate(inq, { customerId: res.buyer.id }, '');
+          await loadBuyersFromServer();
+          state.selectedBuyerId = res.buyer.id;
+          showToast('Saved buyer to Customer Logins Directory');
+          renderInquiryDetailPanel();
+        }
+      } catch (err) {
+        showToast(`Could not save buyer: ${err.message}`);
+      }
+    });
+
+    document.getElementById('deleteInqBtn').addEventListener('click', async () => {
+      const deletedId = inq.id;
+      state.inquiries = state.inquiries.filter((item) => item.id !== deletedId);
+      state.selectedInquiryId = state.inquiries.length ? state.inquiries[0].id : null;
+      writeLocalInquiries(state.inquiries);
+      updateInquiryBadge();
+      renderInquiriesStage();
+      renderInquiryDetailPanel();
+      try {
+        await apiJson(`/api/inquiries?id=${encodeURIComponent(deletedId)}`, { method: 'DELETE' });
+        showToast('Inquiry deleted');
+      } catch (err) {
+        showToast(`Removed locally (${err.message})`);
+      }
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+     5B. Login Information, Website Buyers & Customer Retention Categories
+     -------------------------------------------------------------------------- */
+  function getFilteredBuyers() {
+    const q = state.buyerFilter.trim().toLowerCase();
+    return state.buyers.filter((buyer) => {
+      if (state.buyerCatFilter !== 'all' && (buyer.customerCategory || 'new-customer') !== state.buyerCatFilter) {
+        return false;
+      }
+      if (state.buyerLeadFilter === 'leads' && !buyer.isLead) return false;
+      if (state.buyerLeadFilter === 'non-leads' && buyer.isLead) return false;
+      if (
+        state.buyerLeadFilter !== 'all' &&
+        state.buyerLeadFilter !== 'leads' &&
+        state.buyerLeadFilter !== 'non-leads' &&
+        buyer.leadStage !== state.buyerLeadFilter
+      ) {
+        return false;
+      }
+      if (!matchesDateCategoryFilter(buyer.lastLoginAt || buyer.firstLoginAt, state.buyerDateFilter, state.buyerCustomDate)) {
+        return false;
+      }
+      if (!q) return true;
+      const haystack = `${buyer.id} ${buyer.name || ''} ${buyer.company || ''} ${buyer.phone || ''} ${buyer.email || ''} ${formatCustomerCategoryLabel(buyer.customerCategory)} ${buyer.notes || ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }
+
+  function exportBuyersCsv(rows) {
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = [
+      'Customer ID',
+      'Name',
+      'Company',
+      'Phone',
+      'Email',
+      'Customer Category',
+      'Connected Since',
+      'Connected Duration',
+      'Years With Us',
+      'Lead Status',
+      'Login Count',
+      'Last Login',
+      'Relative Date',
+      'Source',
+      'Notes'
+    ];
+    const lines = [headers.map(esc).join(',')];
+    rows.forEach((b) => {
+      const connSince = getEffectiveConnectedSince(b);
+      const tenure = calculateTenureBreakdown(connSince);
+      lines.push(
+        [
+          b.id,
+          b.name || '',
+          b.company || '',
+          b.phone || '',
+          b.email || '',
+          formatCustomerCategoryLabel(b.customerCategory),
+          connSince,
+          tenure.formatted,
+          tenure.years,
+          formatLeadStageLabel(b.leadStage, b.isLead) || 'Not Lead',
+          b.loginCount || 1,
+          formatInquiryDate(b.lastLoginAt || b.firstLoginAt),
+          getRelativeDateCategoryLabel(b.lastLoginAt || b.firstLoginAt),
+          formatBuyerSource(b.source),
+          b.notes || ''
+        ]
+          .map(esc)
+          .join(',')
+      );
+    });
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `b2b-logins-customers-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('Exported B2B logins & customers CSV');
+  }
+
+  async function saveBuyerUpdate(buyer, patchPayload, toastMsg) {
+    Object.assign(buyer, normalizeCustomerFields({ ...buyer, ...patchPayload }));
+    writeLocalBuyers(state.buyers);
+    updateLoginBadge();
+
+    // Cross-sync linked inquiries
+    const linkedInqs = getLinkedInquiriesForBuyer(buyer);
+    linkedInqs.forEach((inq) => {
+      if (patchPayload.isLead !== undefined) inq.isLead = buyer.isLead;
+      if (patchPayload.leadStage !== undefined) inq.leadStage = buyer.leadStage;
+      if (patchPayload.customerCategory !== undefined) inq.customerCategory = buyer.customerCategory;
+      if (patchPayload.yearsWithUs !== undefined) inq.yearsWithUs = buyer.yearsWithUs;
+      if (patchPayload.connectedSince !== undefined) inq.connectedSince = buyer.connectedSince;
+      if (patchPayload.phone) inq.buyer = { ...(inq.buyer || {}), phone: patchPayload.phone };
+    });
+    if (linkedInqs.length) writeLocalInquiries(state.inquiries);
+
+    try {
+      const resp = await apiJson('/api/buyers', {
+        method: 'PATCH',
+        body: JSON.stringify({ id: buyer.id, ...patchPayload })
+      });
+      if (resp && resp.buyer) {
+        const idx = state.buyers.findIndex((c) => c.id === buyer.id);
+        if (idx >= 0) state.buyers[idx] = normalizeCustomerFields(resp.buyer);
+        writeLocalBuyers(state.buyers);
+      }
+      if (
+        linkedInqs.length &&
+        (patchPayload.isLead !== undefined ||
+          patchPayload.customerCategory !== undefined ||
+          patchPayload.yearsWithUs !== undefined ||
+          patchPayload.connectedSince !== undefined)
+      ) {
+        linkedInqs.forEach((inq) => {
+          apiJson('/api/inquiries', {
+            method: 'PATCH',
+            body: JSON.stringify({
+              id: inq.id,
+              isLead: buyer.isLead,
+              leadStage: buyer.leadStage,
+              customerCategory: buyer.customerCategory,
+              yearsWithUs: buyer.yearsWithUs,
+              connectedSince: buyer.connectedSince
+            })
+          }).catch(() => {});
+        });
+      }
+      if (toastMsg) showToast(toastMsg);
+    } catch (err) {
+      showToast(`Saved locally (${err.message})`);
+    }
+  }
+
+  function renderLoginsStage() {
+    if (!els.loginsStage) return;
+    const filtered = getFilteredBuyers();
+    const totalBuyers = state.buyers.length;
+    const totalSessions = state.buyers.reduce((acc, b) => acc + (Number(b.loginCount) || 1), 0);
+    const totalLeads = state.buyers.filter((b) => b.isLead).length;
+    const newCustomers = state.buyers.filter((b) => (b.customerCategory || 'new-customer') === 'new-customer').length;
+    const retainedPartners = state.buyers.filter((b) => b.customerCategory && b.customerCategory !== 'new-customer').length;
+    const adminUser = (state.adminSession && state.adminSession.username) || state.username || 'admin';
+    const authMode = (state.adminSession && state.adminSession.authMode) || 'session-cookie';
+
+    els.loginsStage.innerHTML = `
+      <div class="inq-stage-head">
+        <div>
+          <h2>Login Information &amp; B2B Customer Directory</h2>
+          <div class="inq-stage-sub">
+            Monitor active admin session security, website B2B buyer sign-ins, phone contacts, direct WhatsApp catalogs, Leads, and Years With Us.
+          </div>
+        </div>
+        <div class="inq-head-actions">
+          <button type="button" id="toggleAddBuyerBtn" class="btn-mini btn-mini-primary">${state.showAddBuyerForm ? 'Close Form' : '+ Add Customer'}</button>
+          <button type="button" id="refreshBuyersBtn" class="btn-mini">Refresh</button>
+          <button type="button" id="exportBuyersCsvBtn" class="btn-mini" ${filtered.length === 0 ? 'disabled' : ''}>Export CSV</button>
+        </div>
+      </div>
+
+      <div class="admin-session-banner">
+        <div class="admin-session-meta">
+          <h3>Active Admin Session: <span style="color:#fb923c;">${escapeHtml(adminUser)}</span></h3>
+          <p>Auth: ${escapeHtml(authMode)} &bull; Customer DB: ${escapeHtml(state.buyersSource || 'ready')} &bull; Inquiry DB: ${escapeHtml(state.inquiriesSource || 'ready')}</p>
+        </div>
+        <div class="admin-session-pills">
+          <button type="button" id="openSecuritySettingsBtn" class="btn-mini">Change Admin Credentials</button>
+        </div>
+      </div>
+
+      ${
+        state.showAddBuyerForm
+          ? `<div class="inq-inline-add-card">
+              <div style="font-size:0.84rem; font-weight:800; color:var(--studio-text); margin-bottom:10px;">
+                Add Existing / New Customer Login Profile
+              </div>
+              <div class="grid-2">
+                <div class="field-group"><label for="newBuyerName">Buyer Name *</label><input type="text" id="newBuyerName" placeholder="e.g., Rajesh Sharma" /></div>
+                <div class="field-group"><label for="newBuyerCompany">Company / Plant</label><input type="text" id="newBuyerCompany" placeholder="e.g., Apex Forge Pvt Ltd" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field-group"><label for="newBuyerPhone">Phone / WhatsApp *</label><input type="text" id="newBuyerPhone" placeholder="+91 98XXXXXXXX" /></div>
+                <div class="field-group"><label for="newBuyerEmail">Email</label><input type="email" id="newBuyerEmail" placeholder="buyer@company.com" /></div>
+              </div>
+              <div class="grid-2">
+                <div class="field-group">
+                  <label for="newBuyerCategory">Customer Category</label>
+                  <select id="newBuyerCategory">
+                    ${CUSTOMER_CATEGORIES.map((c) => `<option value="${escapeHtml(c.slug)}">${escapeHtml(c.label)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="field-group"><label for="newBuyerYears">Years With Us</label><input type="number" id="newBuyerYears" min="0" max="80" value="0" /></div>
+              </div>
+              ${renderTenureCalculatorHtml('newBuyer', formatLocalYmd(new Date()))}
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                <label style="display:inline-flex; align-items:center; gap:6px; font-size:0.78rem; color:#fcd34d; cursor:pointer;">
+                  <input type="checkbox" id="newBuyerIsLead" /> Mark Immediately as Lead ★
+                </label>
+                <div style="display:flex; gap:8px;">
+                  <button type="button" id="cancelAddBuyerBtn" class="btn-mini">Cancel</button>
+                  <button type="button" id="submitAddBuyerBtn" class="btn-mini btn-mini-primary">Save Customer Profile</button>
+                </div>
+              </div>
+            </div>`
+          : ''
+      }
+
+      <div class="inq-stats-grid cols-5">
+        <div class="inq-stat-card"><span>Website Buyers</span><strong>${totalBuyers}</strong></div>
+        <div class="inq-stat-card"><span>Total Sign-Ins</span><strong style="color:#93c5fd;">${totalSessions}</strong></div>
+        <div class="inq-stat-card"><span>Marked Leads ★</span><strong style="color:#fcd34d;">${totalLeads}</strong></div>
+        <div class="inq-stat-card"><span>New Customers</span><strong style="color:#6ee7b7;">${newCustomers}</strong></div>
+        <div class="inq-stat-card"><span>1+ Yr / Dealers</span><strong style="color:#fb923c;">${retainedPartners}</strong></div>
+      </div>
+
+      ${renderDateCategoryStrip('buyer', state.buyers, (b) => b.lastLoginAt || b.firstLoginAt, state.buyerDateFilter, state.buyerCustomDate)}
+
+      <div class="inq-toolbar" style="grid-template-columns: 1.5fr 1fr 1fr;">
+        <input type="search" id="buyerSearchInput" placeholder="Search buyer name, company, phone, email, notes..." value="${escapeHtml(state.buyerFilter)}" />
+        <select id="buyerCatSelect" aria-label="Filter customers by category">
+          <option value="all" ${state.buyerCatFilter === 'all' ? 'selected' : ''}>All Customer Categories</option>
+          ${CUSTOMER_CATEGORIES.map(
+            (c) => `<option value="${escapeHtml(c.slug)}" ${state.buyerCatFilter === c.slug ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
+          ).join('')}
+        </select>
+        <select id="buyerLeadSelect" aria-label="Filter customers by lead status">
+          <option value="all" ${state.buyerLeadFilter === 'all' ? 'selected' : ''}>All Lead Filters</option>
+          <option value="leads" ${state.buyerLeadFilter === 'leads' ? 'selected' : ''}>All Leads ★</option>
+          <option value="hot" ${state.buyerLeadFilter === 'hot' ? 'selected' : ''}>Hot Lead</option>
+          <option value="warm" ${state.buyerLeadFilter === 'warm' ? 'selected' : ''}>Warm Lead</option>
+          <option value="qualified" ${state.buyerLeadFilter === 'qualified' ? 'selected' : ''}>Qualified</option>
+          <option value="converted" ${state.buyerLeadFilter === 'converted' ? 'selected' : ''}>Converted</option>
+          <option value="non-leads" ${state.buyerLeadFilter === 'non-leads' ? 'selected' : ''}>Non-Leads</option>
+        </select>
+      </div>
+
+      <div class="inq-list-scroll" id="buyersListScroll">
+        ${
+          filtered.length === 0
+            ? `<div class="inq-empty-box">
+                <strong style="display:block; color:var(--studio-text); margin-bottom:6px;">No B2B buyer logins captured yet</strong>
+                <span style="font-size:0.82rem;">Whenever visitors sign in via Login Portal on the storefront, or you add repeat clients via + Add Customer, they appear here automatically.</span>
+              </div>`
+            : filtered
+                .map((b) => {
+                  const cat = b.customerCategory || 'new-customer';
+                  const leadText = formatLeadStageLabel(b.leadStage, b.isLead);
+                  const isSelected = state.selectedBuyerId === b.id;
+                  const digits = sanitizePhoneDigits(b.phone);
+                  const linkedCount = getLinkedInquiriesForBuyer(b).length;
+                  const lastActivityIso = b.lastLoginAt || b.firstLoginAt;
+                  const relDate = getRelativeDateCategoryLabel(lastActivityIso);
+                  const tenure = calculateTenureBreakdown(getEffectiveConnectedSince(b), lastActivityIso);
+                  const waHref = digits
+                    ? `https://wa.me/${digits}?text=${encodeURIComponent(
+                        buildDirectTemplateMessage('followup', {
+                          contactName: b.name || b.company,
+                          company: b.company,
+                          customerCategory: cat,
+                          yearsWithUs: tenure.years
+                        })
+                      )}`
+                    : '';
+                  return `
+                  <article class="inq-row-card ${isSelected ? 'is-selected' : ''}" data-select-buyer="${escapeHtml(b.id)}">
+                    <div style="min-width:0; flex:1;">
+                      <div class="inq-row-top">
+                        <span class="inq-id-mono">${escapeHtml(b.id)}</span>
+                        <span class="inq-date-badge">${escapeHtml(relDate)}</span>
+                        <span class="inq-source-chip">${escapeHtml(formatBuyerSource(b.source))}</span>
+                        <span class="inq-cat-badge cat-${escapeHtml(cat)}">${escapeHtml(formatCustomerCategoryLabel(cat))}</span>
+                        ${
+                          leadText
+                            ? `<span class="inq-lead-badge stage-${escapeHtml(b.leadStage || 'standard')}">&#9733; ${escapeHtml(leadText)}</span>`
+                            : ''
+                        }
+                      </div>
+                      <div class="inq-row-subject">${escapeHtml(b.name || 'Unnamed Buyer')}${b.company ? ` — ${escapeHtml(b.company)}` : ''}</div>
+                      <div class="inq-row-meta">
+                        <span>${escapeHtml([b.phone, b.email].filter(Boolean).join(' • ') || 'No contact info')}</span>
+                        <span class="inq-tenure-chip">Connected: ${escapeHtml(tenure.formatted)}</span>
+                        <span style="color:#93c5fd;">${b.loginCount || 1} Login(s)</span>
+                        <span>${linkedCount} Inquiry(ies)</span>
+                      </div>
+                    </div>
+                    <div class="inq-row-right">
+                      <span class="inq-row-time">Last: ${escapeHtml(formatInquiryDate(b.lastLoginAt || b.firstLoginAt))}</span>
+                      <div class="inq-row-actions">
+                        <button type="button" class="inq-quick-btn ${b.isLead ? 'is-active' : ''}" data-quick-lead-buyer="${escapeHtml(b.id)}" data-buyer-stop>
+                          ${b.isLead ? '&#9733; Lead' : '&#9734; Lead'}
+                        </button>
+                        ${
+                          digits
+                            ? `<a href="tel:+${escapeHtml(digits)}" class="inq-quick-btn is-call" data-buyer-stop>&#128222; Call</a>`
+                            : ''
+                        }
+                        ${
+                          waHref
+                            ? `<a href="${escapeHtml(waHref)}" target="_blank" rel="noopener noreferrer" class="inq-quick-btn is-wa" data-buyer-stop>WhatsApp &rarr;</a>`
+                            : ''
+                        }
+                      </div>
+                    </div>
+                  </article>`;
+                })
+                .join('')
+        }
+      </div>`;
+
+    document.getElementById('openSecuritySettingsBtn').addEventListener('click', () => {
+      setActiveTab('company');
+    });
+
+    document.getElementById('toggleAddBuyerBtn').addEventListener('click', () => {
+      state.showAddBuyerForm = !state.showAddBuyerForm;
+      renderLoginsStage();
+    });
+
+    document.getElementById('refreshBuyersBtn').addEventListener('click', async () => {
+      await Promise.all([loadBuyersFromServer(), loadInquiriesFromServer()]);
+      renderLoginsStage();
+      renderLoginDetailPanel();
+      showToast('Login & customer directory refreshed');
+    });
+
+    const expBtn = document.getElementById('exportBuyersCsvBtn');
+    if (expBtn) {
+      expBtn.addEventListener('click', () => exportBuyersCsv(filtered));
+    }
+
+    if (state.showAddBuyerForm) {
+      const catInput = document.getElementById('newBuyerCategory');
+      const yrsInput = document.getElementById('newBuyerYears');
+      wireTenureCalculator({ prefix: 'newBuyer', catSelect: catInput, yrsInput });
+      document.getElementById('cancelAddBuyerBtn').addEventListener('click', () => {
+        state.showAddBuyerForm = false;
+        renderLoginsStage();
+      });
+      document.getElementById('submitAddBuyerBtn').addEventListener('click', async () => {
+        const name = document.getElementById('newBuyerName').value.trim();
+        const company = document.getElementById('newBuyerCompany').value.trim();
+        const phone = document.getElementById('newBuyerPhone').value.trim();
+        const email = document.getElementById('newBuyerEmail').value.trim();
+        const customerCategory = catInput.value;
+        const connEl = document.getElementById('newBuyerConnectedSince');
+        const connSince = connEl ? connEl.value : formatLocalYmd(new Date());
+        const tenure = calculateTenureBreakdown(connSince);
+        const yearsWithUs = Math.max(0, Math.min(80, parseInt(yrsInput.value, 10) || tenure.years));
+        const isLead = document.getElementById('newBuyerIsLead').checked;
+
+        if (!name || (!phone && !email)) {
+          showToast('Name and phone/email are required');
+          return;
+        }
+        try {
+          const res = await apiJson('/api/buyers', {
+            method: 'POST',
+            body: JSON.stringify({
+              name,
+              company,
+              phone,
+              email,
+              customerCategory,
+              yearsWithUs: String(yearsWithUs),
+              connectedSince: tenure.dateOnly,
+              isLead,
+              leadStage: isLead ? 'standard' : 'none',
+              source: 'admin-added'
+            })
+          });
+          state.showAddBuyerForm = false;
+          await loadBuyersFromServer();
+          if (res && res.buyer && res.buyer.id) state.selectedBuyerId = res.buyer.id;
+          renderLoginsStage();
+          renderLoginDetailPanel();
+          showToast('Customer profile saved');
+        } catch (err) {
+          showToast(`Error saving customer: ${err.message}`);
+        }
+      });
+    }
+
+    wireDateCategoryStrip('buyer', (nextFilter, nextCustom) => {
+      state.buyerDateFilter = nextFilter;
+      state.buyerCustomDate = nextCustom;
+      renderLoginsStage();
+    });
+
+    document.getElementById('buyerSearchInput').addEventListener('input', (e) => {
+      state.buyerFilter = e.target.value;
+      renderLoginsStage();
+    });
+
+    document.getElementById('buyerCatSelect').addEventListener('change', (e) => {
+      state.buyerCatFilter = e.target.value;
+      renderLoginsStage();
+    });
+
+    document.getElementById('buyerLeadSelect').addEventListener('change', (e) => {
+      state.buyerLeadFilter = e.target.value;
+      renderLoginsStage();
+    });
+
+    els.loginsStage.querySelectorAll('[data-buyer-stop]').forEach((el) => {
+      el.addEventListener('click', (e) => e.stopPropagation());
+    });
+
+    els.loginsStage.querySelectorAll('[data-quick-lead-buyer]').forEach((btn) => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-quick-lead-buyer');
+        const target = state.buyers.find((c) => c.id === id);
+        if (!target) return;
+        const nextIsLead = !target.isLead;
+        const nextStage = nextIsLead ? (target.leadStage && target.leadStage !== 'none' ? target.leadStage : 'standard') : 'none';
+        await saveBuyerUpdate(
+          target,
+          { isLead: nextIsLead, leadStage: nextStage },
+          nextIsLead ? 'Marked as Lead ★' : 'Lead mark removed'
+        );
+        renderLoginsStage();
+        if (state.selectedBuyerId === id) renderLoginDetailPanel();
+      });
+    });
+
+    els.loginsStage.querySelectorAll('[data-select-buyer]').forEach((card) => {
+      card.addEventListener('click', () => {
+        const nextId = card.getAttribute('data-select-buyer');
+        if (state.selectedBuyerId !== nextId) {
+          state.selectedCatalogSkus.clear();
+        }
+        state.selectedBuyerId = nextId;
+        renderLoginsStage();
+        renderLoginDetailPanel();
+      });
+    });
+  }
+
+  function renderLoginDetailPanel() {
+    const buyer = state.buyers.find((c) => c.id === state.selectedBuyerId);
+    if (!buyer) {
+      els.propertiesPanel.innerHTML = `
+        <div class="panel-header">
+          <div class="panel-eyebrow">Login Information</div>
+          <h2>Customer Details</h2>
+        </div>
+        <div class="panel-card">
+          <p style="font-size:0.84rem; color:var(--studio-muted); line-height:1.55;">
+            Select any website buyer login on the left to message their connected phone directly, send product catalogs, classify customer tenure, or manage linked inquiries.
+          </p>
+        </div>`;
+      return;
+    }
+
+    const cat = buyer.customerCategory || 'new-customer';
+    const effConnectedSince = getEffectiveConnectedSince(buyer);
+    const computedTenure = calculateTenureBreakdown(effConnectedSince, buyer.firstLoginAt);
+    const leadStage = buyer.leadStage || (buyer.isLead ? 'standard' : 'none');
+    const linkedInqs = getLinkedInquiriesForBuyer(buyer);
+
+    const messengerOpts = {
+      phone: buyer.phone || '',
+      contactName: buyer.name || buyer.company || '',
+      company: buyer.company || '',
+      customerCategory: cat,
+      yearsWithUs: computedTenure.years,
+      items: [],
+      messageHistory: buyer.messageHistory || [],
+      onSavePhone: async (nextPhone) => {
+        await saveBuyerUpdate(buyer, { phone: nextPhone }, 'Customer phone updated');
+        renderLoginsStage();
+        renderLoginDetailPanel();
+      },
+      onLogSentMessage: async (msgEntry) => {
+        await saveBuyerUpdate(buyer, { appendMessage: msgEntry }, 'Message logged & WhatsApp opened');
+        renderLoginsStage();
+        renderLoginDetailPanel();
+      }
+    };
+
+    els.propertiesPanel.innerHTML = `
+      <div class="panel-header">
+        <div class="panel-eyebrow">${escapeHtml(formatBuyerSource(buyer.source))}</div>
+        <h2>${escapeHtml(buyer.name || buyer.id)}</h2>
+      </div>
+
+      ${renderDirectMessengerCard(messengerOpts)}
+
+      <div class="panel-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
+          <label style="margin:0; font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#fdba74;">
+            Customer Profile, Tenure &amp; Lead
+          </label>
+          <button type="button" id="toggleBuyerLeadBtn" class="inq-quick-btn ${buyer.isLead ? 'is-active' : ''}">
+            ${buyer.isLead ? '&#9733; Marked Lead' : '&#9734; Mark as Lead'}
+          </button>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="buyerDetailName">Full Name</label>
+            <input type="text" id="buyerDetailName" value="${escapeHtml(buyer.name || '')}" />
+          </div>
+          <div class="field-group">
+            <label for="buyerDetailCompany">Company / Plant</label>
+            <input type="text" id="buyerDetailCompany" value="${escapeHtml(buyer.company || '')}" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="buyerDetailEmail">Email</label>
+            <input type="email" id="buyerDetailEmail" value="${escapeHtml(buyer.email || '')}" />
+          </div>
+          <div class="field-group">
+            <label for="buyerDetailLeadStage">Lead Stage</label>
+            <select id="buyerDetailLeadStage">
+              ${LEAD_STAGES.map(
+                (l) => `<option value="${escapeHtml(l.slug)}" ${leadStage === l.slug ? 'selected' : ''}>${escapeHtml(l.label)}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+        ${renderTenureCalculatorHtml('buyer', effConnectedSince)}
+        <div class="grid-2">
+          <div class="field-group">
+            <label for="buyerDetailCategory">Customer Category</label>
+            <select id="buyerDetailCategory">
+              ${CUSTOMER_CATEGORIES.map(
+                (c) => `<option value="${escapeHtml(c.slug)}" ${cat === c.slug ? 'selected' : ''}>${escapeHtml(c.label)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="field-group">
+            <label for="buyerDetailYears">Years With Us</label>
+            <input type="number" id="buyerDetailYears" min="0" max="80" value="${escapeHtml(computedTenure.years)}" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="buyerDetailNotes">Customer Relationship Notes</label>
+          <textarea id="buyerDetailNotes" placeholder="AMC history, repeat SKUs, pricing tier...">${escapeHtml(buyer.notes || '')}</textarea>
+        </div>
+        <div class="inq-detail-kv" style="margin-bottom:10px;">
+          <div><span>First Sign-In</span><strong>${escapeHtml(formatInquiryDate(buyer.firstLoginAt))}</strong></div>
+          <div><span>Last Sign-In</span><strong>${escapeHtml(formatInquiryDate(buyer.lastLoginAt))}</strong></div>
+          <div><span>Total Sign-Ins</span><strong>${escapeHtml(buyer.loginCount || 1)}&times;</strong></div>
+        </div>
+        <button type="button" id="saveBuyerProfileBtn" class="btn-mini btn-mini-primary" style="width:100%; padding:9px;">
+          Save Customer Details &amp; Category
+        </button>
+        <button type="button" id="deleteBuyerBtn" class="btn-mini btn-mini-danger" style="width:100%; margin-top:8px;">
+          Remove Customer Profile
+        </button>
+      </div>
+
+      <div class="panel-card">
+        <div class="field-group">
+          <label>Linked Inquiries (${linkedInqs.length})</label>
+        </div>
+        ${
+          linkedInqs.length
+            ? `<div class="inq-sku-list">
+                ${linkedInqs
+                  .map(
+                    (li) => `
+                  <div class="inq-sku-item" style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+                    <div style="min-width:0;">
+                      <div class="inq-sku-item-top" style="font-size:0.74rem;">${escapeHtml(li.id)} &bull; ${escapeHtml(formatInquiryStatusLabel(li.status))}</div>
+                      <div class="inq-sku-item-sub">${escapeHtml(li.subject || 'WhatsApp Inquiry')}</div>
+                    </div>
+                    <button type="button" class="btn-mini" data-jump-inq="${escapeHtml(li.id)}">Open &rarr;</button>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`
+            : `<p style="font-size:0.78rem; color:var(--studio-muted);">No inquiries linked to this phone/email yet.</p>`
+        }
+      </div>`;
+
+    wireDirectMessengerHandlers(messengerOpts);
+
+    const catSel = document.getElementById('buyerDetailCategory');
+    const yrsInput = document.getElementById('buyerDetailYears');
+    wireTenureCalculator({ prefix: 'buyer', catSelect: catSel, yrsInput });
+
+    document.getElementById('toggleBuyerLeadBtn').addEventListener('click', async () => {
+      const nextIsLead = !buyer.isLead;
+      const nextStage = nextIsLead ? (buyer.leadStage && buyer.leadStage !== 'none' ? buyer.leadStage : 'standard') : 'none';
+      await saveBuyerUpdate(
+        buyer,
+        { isLead: nextIsLead, leadStage: nextStage },
+        nextIsLead ? 'Marked as Lead ★' : 'Lead mark removed'
+      );
+      renderLoginsStage();
+      renderLoginDetailPanel();
+    });
+
+    document.getElementById('saveBuyerProfileBtn').addEventListener('click', async () => {
+      const nextCategory = catSel.value;
+      const connEl = document.getElementById('buyerConnectedSince');
+      const nextConn = connEl ? connEl.value : effConnectedSince;
+      const tenure = calculateTenureBreakdown(nextConn);
+      const nextYears = Math.max(0, Math.min(80, parseInt(yrsInput.value, 10) || tenure.years));
+      const nextStage = document.getElementById('buyerDetailLeadStage').value;
+      const crmPhone = document.getElementById('crmPhoneInput') ? document.getElementById('crmPhoneInput').value.trim() : buyer.phone;
+
+      await saveBuyerUpdate(
+        buyer,
+        {
+          name: document.getElementById('buyerDetailName').value.trim() || buyer.name,
+          company: document.getElementById('buyerDetailCompany').value.trim(),
+          phone: crmPhone,
+          email: document.getElementById('buyerDetailEmail').value.trim(),
+          customerCategory: nextCategory,
+          yearsWithUs: String(nextYears),
+          connectedSince: tenure.dateOnly,
+          leadStage: nextStage,
+          isLead: nextStage !== 'none',
+          notes: document.getElementById('buyerDetailNotes').value.trim()
+        },
+        'Customer profile, tenure & category saved'
+      );
+      renderLoginsStage();
+      renderLoginDetailPanel();
+    });
+
+    document.getElementById('deleteBuyerBtn').addEventListener('click', async () => {
+      const deletedId = buyer.id;
+      state.buyers = state.buyers.filter((c) => c.id !== deletedId);
+      state.selectedBuyerId = state.buyers.length ? state.buyers[0].id : null;
+      writeLocalBuyers(state.buyers);
+      updateLoginBadge();
+      renderLoginsStage();
+      renderLoginDetailPanel();
+      try {
+        await apiJson(`/api/buyers?id=${encodeURIComponent(deletedId)}`, { method: 'DELETE' });
+        showToast('Customer removed');
+      } catch (err) {
+        showToast(`Removed locally (${err.message})`);
+      }
+    });
+
+    els.propertiesPanel.querySelectorAll('[data-jump-inq]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedInquiryId = btn.getAttribute('data-jump-inq');
+        state.selectedCatalogSkus.clear();
+        setActiveTab('inquiries');
+      });
+    });
+  }
+
+  /* --------------------------------------------------------------------------
+     6. Interactive Canvas Image Cropper & Secure Upload
      -------------------------------------------------------------------------- */
   function openCropperFromFile(file, onApply) {
     if (!file.type.startsWith('image/')) {

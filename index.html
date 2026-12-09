@@ -3,9 +3,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#060b14" />
   <title>Vanguard Industrial | B2B Industrial Equipment, Machinery &amp; MRO Supply</title>
   <meta name="description" content="Established B2B industrial equipment supplier for air compressors, CNC power tools, material handling, pumps, switchgear, welding systems, and safety PPE. Instant WhatsApp B2B quotations." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230A192F'/%3E%3Cpath d='M6 7L16 25L26 7H20.8L16 16.5L11.2 7H6Z' fill='%23FFFFFF'/%3E%3Cpath d='M13.6 7L16 11.6L18.4 7H13.6Z' fill='%23F97316'/%3E%3C/svg%3E" />
+
+  <!-- Critical Anti-FOUC Gate & Early Speculative Content Prefetch -->
+  <style>
+    html.vg-hydrating { background: #060b14; }
+    html.vg-hydrating body { opacity: 0; }
+    html.vg-ready body { transition: opacity 110ms ease; }
+  </style>
+  <script>
+    (function () {
+      try {
+        if (window.location.search.indexOf('editorPreview=1') === -1 && window.location.protocol !== 'file:') {
+          document.documentElement.classList.add('vg-hydrating');
+          window.__VG_CONTENT_PREFETCH = fetch('/api/content', { cache: 'no-store' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .catch(function () { return null; });
+          window.__VG_HYDRATE_TIMER = setTimeout(function () {
+            document.documentElement.classList.remove('vg-hydrating');
+            document.documentElement.classList.add('vg-ready');
+          }, 450);
+        }
+      } catch (e) {}
+    })();
+  </script>
 
   <!-- Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -71,14 +95,14 @@
 
       <!-- Header Right Actions -->
       <div class="header-actions">
-        <button type="button" class="rfq-trigger-btn" id="openRfqDrawerBtn" aria-label="Open Quote Request List">
+        <button type="button" class="rfq-trigger-btn" id="openRfqDrawerBtn" aria-label="Open Quote Bundle Drawer">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
             <polyline points="14 2 14 8 20 8"></polyline>
             <line x1="16" y1="13" x2="8" y2="13"></line>
             <line x1="16" y1="17" x2="8" y2="17"></line>
           </svg>
-          <span class="rfq-label">Quote List</span>
+          <span class="rfq-label">Quote Bundle</span>
           <span class="rfq-count-pill" id="rfqCountBadge">0</span>
         </button>
 
@@ -97,7 +121,16 @@
           <span class="wa-btn-label">WhatsApp Enquiry</span>
         </a>
 
-        <button type="button" class="btn-login-header" id="openLoginDrawerBtn" aria-label="Open Account and Admin Login">
+        <button type="button" class="btn-status-header" id="openStatusDrawerBtn" aria-label="Check Inquiry Status">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"></circle>
+            <polyline points="12 6 12 12 16 14"></polyline>
+          </svg>
+          <span class="status-btn-label">Inquiry Status</span>
+          <span class="status-count-pill" id="headerStatusCountBadge" hidden>0</span>
+        </button>
+
+        <button type="button" class="btn-login-header" id="openLoginDrawerBtn" aria-label="Open Buyer Login">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
             <circle cx="12" cy="7" r="4"></circle>
@@ -133,6 +166,7 @@
           <li class="nav-item"><a href="#products" class="nav-link" data-edit-id="nav.products" data-edit-label="Menu: Products">Products</a></li>
           <li class="nav-item"><a href="#about" class="nav-link" data-edit-id="nav.about" data-edit-label="Menu: About Us">About Us</a></li>
           <li class="nav-item"><a href="#vision" class="nav-link" data-edit-id="nav.vision" data-edit-label="Menu: Our Vision">Our Vision</a></li>
+          <li class="nav-item"><a href="#inquiry-status" class="nav-link" data-edit-id="nav.inquiryStatus" data-edit-label="Menu: Inquiry Status">Inquiry Status</a></li>
           <li class="nav-item"><a href="#contact" class="nav-link" data-edit-id="nav.contact" data-edit-label="Menu: Contact Us">Contact Us</a></li>
         </ul>
 
@@ -151,10 +185,12 @@
         <a href="#products">Products</a>
         <a href="#about">About Us</a>
         <a href="#vision">Our Vision</a>
+        <a href="#inquiry-status">Inquiry Status</a>
         <a href="#contact">Contact Us</a>
       </div>
       <div class="mobile-nav-actions">
-        <button type="button" id="mobileLoginTriggerBtn" class="mobile-login-cta">Login / Admin Portal</button>
+        <button type="button" id="mobileStatusTriggerBtn" class="mobile-login-cta">Check Inquiry Status &rarr;</button>
+        <button type="button" id="mobileLoginTriggerBtn" class="mobile-login-cta">Buyer Login / Edit Info</button>
         <a href="login.html" class="mobile-login-link">Open Full Login Page &rarr;</a>
       </div>
     </div>
@@ -431,6 +467,36 @@
       </div>
     </section>
 
+    <!-- 5B. Live Inquiry Status Tracker -->
+    <section class="section-block" id="inquiry-status">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <span class="section-eyebrow">Live B2B Tracking</span>
+            <h2 class="section-title">Track Your Inquiry Status</h2>
+            <p class="section-subtitle">
+              Check live quotation progress (Submitted &rarr; Reviewing &rarr; Quoted &rarr; Completed) and your connected relationship tenure using your Inquiry ID or phone number.
+            </p>
+          </div>
+        </div>
+
+        <div class="status-tracker-shell reveal">
+          <form id="inquiryLookupForm" class="status-lookup-bar" role="search" aria-label="Track Inquiry Status">
+            <input
+              type="text"
+              id="inquiryLookupInput"
+              class="form-control"
+              placeholder="Enter Inquiry ID (e.g. INQ-...) or Connected Phone Number..."
+            />
+            <button type="submit" class="btn-primary-orange" id="inquiryLookupBtn">Check Status</button>
+            <button type="button" class="btn-outline-secondary" id="refreshInquiryStatusBtn">Refresh My Inquiries</button>
+          </form>
+          <div id="inquiryStatusSummary" class="status-lookup-summary"></div>
+          <div id="publicInquiryStatusList" class="status-card-grid"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- 6. Contact Us Section -->
     <section class="section-block" id="contact" data-edit-id="contact.section" data-edit-label="Contact Section">
       <div class="container">
@@ -572,9 +638,9 @@
           <li><a href="#products">Product Catalog</a></li>
           <li><a href="#about">About Us</a></li>
           <li><a href="#vision">Our Vision</a></li>
+          <li><a href="#inquiry-status">Inquiry Status</a></li>
           <li><a href="#contact">Contact Us</a></li>
           <li><a href="login.html">Buyer Login</a></li>
-          <li><a href="login.html?tab=admin">Admin Login</a></li>
         </ul>
       </div>
 
@@ -596,7 +662,15 @@
 
     <div class="container footer-bottom">
       <span id="footerCopyright">&copy; <span id="currentYear">2026</span> Vanguard Industrial Supply Co. All rights reserved.</span>
-      <span>B2B Product Showcase &mdash; Enquiries Processed Exclusively via Sales Desk &amp; WhatsApp</span>
+      <div class="footer-bottom-right">
+        <span class="footer-showcase-note">B2B Product Showcase &mdash; Enquiries Processed Exclusively via Sales Desk &amp; WhatsApp</span>
+        <a href="admin.html" class="footer-admin-btn" id="footerAdminLink" aria-label="Open Admin Panel">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span>Admin Panel</span>
+        </a>
+      </div>
     </div>
   </footer>
 
@@ -613,33 +687,115 @@
     </div>
   </div>
 
-  <!-- Slide-over Multi-Item WhatsApp RFQ Drawer -->
+  <!-- Slide-over Multi-SKU WhatsApp Quote Bundle Drawer -->
   <div class="drawer-backdrop" id="rfqDrawerBackdrop" role="dialog" aria-modal="true" aria-labelledby="rfqDrawerTitle">
-    <aside class="rfq-drawer">
+    <aside class="rfq-drawer rfq-bundle-drawer">
       <div class="rfq-drawer-header">
-        <h3 id="rfqDrawerTitle">WhatsApp Quote List (RFQ)</h3>
-        <button type="button" class="rfq-drawer-close" id="rfqDrawerCloseBtn" aria-label="Close quote drawer">&times;</button>
-      </div>
-      <div class="rfq-drawer-body" id="rfqDrawerBody"></div>
-      <div class="rfq-drawer-footer">
-        <div class="form-group" style="margin-bottom: 10px;">
-          <label class="form-label" for="rfqCompanyName">Your Company / City (Optional)</label>
-          <input type="text" id="rfqCompanyName" class="form-control" placeholder="e.g., Bharat Gears Ltd, Pune" />
+        <div>
+          <div class="rfq-drawer-eyebrow">B2B SKU Bundler</div>
+          <h3 id="rfqDrawerTitle">WhatsApp Quote Bundle</h3>
         </div>
+        <div class="rfq-head-actions">
+          <button type="button" class="rfq-clear-btn" id="clearRfqBtn" title="Clear bundled SKUs">Clear</button>
+          <button type="button" class="rfq-drawer-close" id="rfqDrawerCloseBtn" aria-label="Close quote drawer">&times;</button>
+        </div>
+      </div>
+
+      <div class="rfq-summary-strip" id="rfqSummaryStrip">
+        <span id="rfqSummarySkus">0 SKUs selected</span>
+        <span id="rfqSummaryUnits">0 Total Units</span>
+      </div>
+
+      <div class="rfq-drawer-body" id="rfqDrawerBody"></div>
+
+      <div class="rfq-drawer-footer">
+        <div class="rfq-buyer-grid">
+          <div class="form-group" style="margin-bottom: 8px;">
+            <label class="form-label" for="rfqContactName">Contact Name</label>
+            <input type="text" id="rfqContactName" class="form-control" placeholder="e.g., Rajesh Kulkarni" />
+          </div>
+          <div class="form-group" style="margin-bottom: 8px;">
+            <label class="form-label" for="rfqBuyerPhone">WhatsApp / Phone</label>
+            <input type="tel" id="rfqBuyerPhone" class="form-control" placeholder="+91 98XXX XXXXX" />
+          </div>
+        </div>
+
+        <div class="rfq-buyer-grid">
+          <div class="form-group" style="margin-bottom: 8px;">
+            <label class="form-label" for="rfqCompanyName">Company / Plant Name</label>
+            <input type="text" id="rfqCompanyName" class="form-control" placeholder="e.g., Bharat Gears Ltd, Pune" />
+          </div>
+          <div class="form-group" style="margin-bottom: 8px;">
+            <label class="form-label" for="rfqNotes">Delivery City / Notes</label>
+            <input type="text" id="rfqNotes" class="form-control" placeholder="e.g., Urgent dispatch / GST" />
+          </div>
+        </div>
+
+        <details class="rfq-preview-details" id="rfqPreviewDetails">
+          <summary class="rfq-preview-summary">
+            <span>Preview Formatted WhatsApp Message</span>
+            <button type="button" class="rfq-copy-btn" id="copyRfqMsgBtn">Copy</button>
+          </summary>
+          <pre class="rfq-message-preview" id="rfqMessagePreview"></pre>
+        </details>
+
+        <div id="rfqDrawerFeedback" class="form-feedback" role="status" style="margin-top:0; margin-bottom:10px;"></div>
+
         <button type="button" id="sendBatchWhatsappBtn" class="btn-whatsapp-hero" style="width: 100%; justify-content: center;">
-          Send Complete Quote List on WhatsApp
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M20.52 3.48A11.86 11.86 0 0 0 12.06 0C5.47 0 .11 5.36.11 11.95c0 2.11.55 4.17 1.6 5.98L0 24l6.23-1.63a11.9 11.9 0 0 0 5.83 1.49h.01c6.59 0 11.95-5.36 11.95-11.95 0-3.19-1.24-6.19-3.5-8.43Zm-8.46 18.36h-.01a9.89 9.89 0 0 1-5.04-1.38l-.36-.21-3.7.97.99-3.61-.24-.37a9.86 9.86 0 0 1-1.51-5.29c0-5.45 4.44-9.89 9.9-9.89 2.64 0 5.13 1.03 7 2.9a9.83 9.83 0 0 1 2.9 6.99c0 5.45-4.44 9.89-9.93 9.89Z"/>
+          </svg>
+          <span>Send Bundled Quote on WhatsApp</span>
         </button>
       </div>
     </aside>
   </div>
 
-  <!-- Slide-over Right-Side Fashionable Login & Admin Portal Drawer -->
+  <!-- Slide-over Right-Side Inquiry Status Drawer -->
+  <div class="drawer-backdrop" id="statusDrawerBackdrop" role="dialog" aria-modal="true" aria-labelledby="statusDrawerTitle">
+    <aside class="rfq-drawer status-drawer">
+      <div class="login-drawer-header">
+        <div>
+          <div class="login-drawer-eyebrow">Live B2B Tracking</div>
+          <h3 id="statusDrawerTitle">Inquiry Status</h3>
+        </div>
+        <div class="login-drawer-head-actions">
+          <a href="#inquiry-status" id="drawerJumpToStatusSection" class="login-fullpage-link">Full View &darr;</a>
+          <button type="button" class="rfq-drawer-close" id="statusDrawerCloseBtn" aria-label="Close inquiry status drawer">&times;</button>
+        </div>
+      </div>
+
+      <div class="login-drawer-body">
+        <form id="drawerStatusLookupForm" class="status-drawer-lookup" role="search" aria-label="Check Inquiry Status">
+          <input
+            type="text"
+            id="drawerStatusLookupInput"
+            class="form-control"
+            placeholder="Inquiry ID (INQ-...) or Phone Number..."
+          />
+          <div class="status-drawer-btn-row">
+            <button type="submit" class="btn-primary-orange" style="flex:1; justify-content:center;">Check Status</button>
+            <button type="button" id="drawerStatusRefreshBtn" class="btn-outline-secondary" style="padding:10px 14px;">My Inquiries</button>
+          </div>
+        </form>
+
+        <div id="drawerStatusSummary" class="status-lookup-summary" style="margin-top:12px;"></div>
+        <div id="drawerStatusCardList" class="status-drawer-cards"></div>
+      </div>
+
+      <div class="login-drawer-footer">
+        <a href="#inquiry-status" id="drawerFooterJumpStatus">View Full Inquiry Tracker Section &darr;</a>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Slide-over Right-Side B2B Buyer Login & Profile Editor Drawer -->
   <div class="drawer-backdrop" id="loginDrawerBackdrop" role="dialog" aria-modal="true" aria-labelledby="loginDrawerTitle">
     <aside class="rfq-drawer login-drawer">
       <div class="login-drawer-header">
         <div>
-          <div class="login-drawer-eyebrow">Portal Access</div>
-          <h3 id="loginDrawerTitle">Account &amp; Admin Login</h3>
+          <div class="login-drawer-eyebrow">B2B Buyer Account</div>
+          <h3 id="loginDrawerTitle">Buyer Login &amp; Information</h3>
         </div>
         <div class="login-drawer-head-actions">
           <a href="login.html" class="login-fullpage-link">Full Page &rarr;</a>
@@ -648,33 +804,50 @@
       </div>
 
       <div class="login-drawer-body">
-        <div class="drawer-role-tabs" role="tablist" aria-label="Select sign-in role">
-          <button type="button" class="drawer-role-tab is-active" data-drawer-tab="buyer" role="tab" aria-selected="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-              <circle cx="12" cy="7" r="4"></circle>
-            </svg>
-            B2B Buyer
-          </button>
-          <button type="button" class="drawer-role-tab" data-drawer-tab="admin" role="tab" aria-selected="false">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            </svg>
-            Admin Login
-          </button>
-        </div>
-
-        <!-- Drawer Pane 1: B2B Buyer -->
-        <div id="drawerBuyerPane" class="drawer-auth-pane is-active">
+        <div id="drawerBuyerPane">
           <div id="drawerBuyerActiveCard" class="drawer-session-card" style="display:none;">
             <span class="drawer-session-pill"><span class="dot"></span>Signed In</span>
             <h4 id="drawerBuyerActiveName"></h4>
-            <p id="drawerBuyerActiveMeta"></p>
+            <div id="drawerBuyerInfoRows" class="drawer-info-kv"></div>
+            <div id="drawerBuyerFeedbackTop" class="form-feedback" role="status" style="margin-top:8px;"></div>
+            <button type="button" id="drawerEditProfileBtn" class="btn-primary-orange" style="width:100%; justify-content:center; margin-top:10px;">
+              Edit Login Information
+            </button>
+            <button type="button" id="drawerTrackStatusBtn" class="btn-drawer-outline" style="border-color: rgba(249,115,22,0.45); color:#fb923c;">
+              Track My Inquiry Status &rarr;
+            </button>
             <button type="button" id="drawerBuyerSignOutBtn" class="btn-drawer-outline">Sign Out Buyer Profile</button>
           </div>
 
+          <form id="drawerEditProfileForm" class="drawer-session-card" style="display:none;">
+            <div style="font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:var(--orange-400); margin-bottom:10px;">
+              Edit Buyer Information
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="editBuyerName">Full Name *</label>
+              <input type="text" id="editBuyerName" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="editBuyerCompany">Company / Plant Name *</label>
+              <input type="text" id="editBuyerCompany" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="editBuyerPhone">WhatsApp / Phone *</label>
+              <input type="tel" id="editBuyerPhone" class="form-control" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="editBuyerEmail">Work Email (Optional)</label>
+              <input type="email" id="editBuyerEmail" class="form-control" placeholder="buyer@company.com" />
+            </div>
+            <div id="drawerEditFeedback" class="form-feedback" role="status"></div>
+            <div style="display:grid; grid-template-columns:1fr auto; gap:8px; margin-top:8px;">
+              <button type="submit" class="btn-primary-orange" style="justify-content:center;">Save Information</button>
+              <button type="button" id="drawerCancelEditBtn" class="btn-outline-secondary" style="padding:10px 14px;">Cancel</button>
+            </div>
+          </form>
+
           <form id="drawerBuyerForm">
-            <p class="drawer-auth-intro">Sign in with your company details to auto-fill WhatsApp quotations and bulk RFQ forms.</p>
+            <p class="drawer-auth-intro">Sign in with your company details to save your login profile and manage or edit your details anytime.</p>
             <div class="form-group">
               <label class="form-label" for="drawerBuyerName">Full Name *</label>
               <input type="text" id="drawerBuyerName" class="form-control" placeholder="e.g., Rajesh Kulkarni" required />
@@ -697,48 +870,10 @@
             </button>
           </form>
         </div>
-
-        <!-- Drawer Pane 2: Admin Login -->
-        <div id="drawerAdminPane" class="drawer-auth-pane">
-          <div id="drawerAdminActiveCard" class="drawer-session-card" style="display:none;">
-            <span class="drawer-session-pill"><span class="dot"></span>Admin Session Active</span>
-            <h4 id="drawerAdminActiveUser">Administrator</h4>
-            <p>Your visual editor session is authenticated.</p>
-            <div style="display:grid; gap:8px; margin-top:12px;">
-              <a href="admin.html" class="btn-drawer-navy">Open Visual Studio Editor &rarr;</a>
-              <button type="button" id="drawerAdminLogoutBtn" class="btn-drawer-outline">Sign Out Admin Session</button>
-            </div>
-          </div>
-
-          <form id="drawerAdminForm">
-            <p class="drawer-auth-intro">Sign in with your administrator credentials to manage catalog products, branding, and visual layout.</p>
-            <div class="form-group">
-              <label class="form-label" for="drawerAdminUsername">Admin Username *</label>
-              <input type="text" id="drawerAdminUsername" class="form-control" autocomplete="username" placeholder="Enter admin username" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="drawerAdminPassword">Admin Password *</label>
-              <div class="drawer-pwd-wrap">
-                <input type="password" id="drawerAdminPassword" class="form-control" autocomplete="current-password" placeholder="Enter admin password" required />
-                <button type="button" id="drawerPwdToggleBtn" class="drawer-pwd-toggle" aria-label="Show password" aria-pressed="false">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-                    <circle cx="12" cy="12" r="3"></circle>
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <div id="drawerAdminFeedback" class="form-feedback" role="alert"></div>
-            <button type="submit" id="drawerAdminSubmitBtn" class="btn-drawer-navy" style="margin-top:6px;">
-              Sign In to Admin Studio
-            </button>
-          </form>
-        </div>
       </div>
 
       <div class="login-drawer-footer">
-        <a href="login.html">Full-Screen Login Page</a>
-        <a href="login.html?tab=admin">Dedicated Admin Gate &rarr;</a>
+        <a href="login.html">Open Full-Screen Buyer Login &rarr;</a>
       </div>
     </aside>
   </div>
